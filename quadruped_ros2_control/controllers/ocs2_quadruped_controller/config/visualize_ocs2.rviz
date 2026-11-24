@@ -11,6 +11,7 @@ Panels:
         - /Target Trajectories1/Target Feet Trajectories1/Marker3
         - /Target Trajectories1/Target Feet Trajectories1/Marker4
         - /Target Trajectories1/Target Base Trajectory1
+        - /Terrain Safety Corridor1
       Splitter Ratio: 0.5
     Tree Height: 727
   - Class: rviz_common/Selection
@@ -444,7 +445,9 @@ Visualization Manager:
       Enabled: true
       Name: Optimized State Trajectory
       Namespaces:
-        {}
+        CoM Trajectory: true
+        EE Trajectories: true
+        Future footholds: true
       Topic:
         Depth: 5
         Durability Policy: Volatile
@@ -529,7 +532,7 @@ Visualization Manager:
           Enabled: true
           Name: Target Base Trajectory
           Namespaces:
-            {}
+            "": true
           Topic:
             Depth: 5
             Durability Policy: Volatile
@@ -619,8 +622,8 @@ Visualization Manager:
     - Alpha: 1
       Autocompute Intensity Bounds: true
       Autocompute Value Bounds:
-        Max Value: 4.0521135330200195
-        Min Value: 0.6014435887336731
+        Max Value: 4.050745010375977
+        Min Value: 1.170274019241333
         Value: true
       Axis: X
       Channel Name: intensity
@@ -654,7 +657,9 @@ Visualization Manager:
       Enabled: true
       Name: footPlacement
       Namespaces:
-        {}
+        Nominal Footholds: true
+        Projections: true
+        Region Boundaries: true
       Topic:
         Depth: 5
         Durability Policy: Volatile
@@ -698,15 +703,30 @@ Visualization Manager:
       Value: false
     - Class: rviz_default_plugins/MarkerArray
       Enabled: true
-      Name: MarkerArray
+      Name: Terrain Safety Corridor
       Namespaces:
-        {}
+        leg_0: true
+        leg_1: true
+        leg_2: true
+        leg_3: true
       Topic:
         Depth: 5
         Durability Policy: Volatile
         History Policy: Keep Last
         Reliability Policy: Reliable
         Value: /terrain_safety_corridor
+      Value: true
+    - Class: rviz_default_plugins/MarkerArray
+      Enabled: true
+      Name: Fixed touchdown live decision
+      Namespaces:
+        {}
+      Topic:
+        Depth: 1
+        Durability Policy: Transient Local
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /fixed_touchdown/trial_status
       Value: true
   Enabled: true
   Global Options:

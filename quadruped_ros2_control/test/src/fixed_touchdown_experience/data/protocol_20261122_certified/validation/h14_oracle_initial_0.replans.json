@@ -1,0 +1,87 @@
+{
+  "decisions": [
+    {
+      "leg": 0,
+      "activation": 22.065,
+      "outcome": 4,
+      "reason": "candidate fixed-state constraint violated: corridor correction_interval=[-1e+20,-0.000270437]",
+      "compute_ms": 3.59821,
+      "remaining": 0.395,
+      "position_delta": 0.00249794
+    },
+    {
+      "leg": 0,
+      "activation": 22.145,
+      "outcome": 4,
+      "reason": "candidate fixed-state constraint violated: corridor correction_interval=[-1e+20,-0.00553612]",
+      "compute_ms": 4.03572,
+      "remaining": 0.315,
+      "position_delta": 0.0229891
+    },
+    {
+      "leg": 0,
+      "activation": 22.23,
+      "outcome": 4,
+      "reason": "candidate fixed-state constraint violated: corridor correction_interval=[-1e+20,-0.0141683]",
+      "compute_ms": 5.94779,
+      "remaining": 0.23,
+      "position_delta": 0.0259744
+    },
+    {
+      "leg": 0,
+      "activation": 22.32,
+      "outcome": 3,
+      "reason": "state outside correction gate: dp=0.024649 dv=1.208861",
+      "compute_ms": 0.094055,
+      "remaining": 0.14,
+      "position_delta": 0.0246493
+    },
+    {
+      "leg": 1,
+      "activation": 22.48,
+      "outcome": 4,
+      "reason": "candidate QP failed: Initial QP could not be solved due to infeasibility! (variables=50, rows=430, iterations=51)",
+      "compute_ms": 9.45493,
+      "remaining": 0.38,
+      "position_delta": 0.0083205
+    },
+    {
+      "leg": 1,
+      "activation": 22.545,
+      "outcome": 3,
+      "reason": "state outside correction gate: dp=0.021728 dv=0.414409",
+      "compute_ms": 0.095582,
+      "remaining": 0.315,
+      "position_delta": 0.0217279
+    },
+    {
+      "leg": 1,
+      "activation": 22.63,
+      "outcome": 3,
+      "reason": "state outside correction gate: dp=0.063045 dv=1.126624",
+      "compute_ms": 0.081078,
+      "remaining": 0.23,
+      "position_delta": 0.0630448
+    },
+    {
+      "leg": 1,
+      "activation": 22.71,
+      "outcome": 3,
+      "reason": "state outside correction gate: dp=0.097816 dv=1.450217",
+      "compute_ms": 0.062552,
+      "remaining": 0.15,
+      "position_delta": 0.0978163
+    },
+    {
+      "leg": 0,
+      "activation": 22.865,
+      "outcome": 3,
+      "reason": "state outside correction gate: dp=0.233523 dv=1.260732",
+      "compute_ms": 0.146577,
+      "remaining": 0.395,
+      "position_delta": 0.233523
+    }
+  ],
+  "applied": [],
+  "applied_envelopes": []
+}

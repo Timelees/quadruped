@@ -1,0 +1,13 @@
+{
+  "samples": 950,
+  "swings": 92,
+  "plane_samples": 7149,
+  "active_foot_samples": 478,
+  "actuator_valid": 457,
+  "h_negative": 66,
+  "psi_negative": 275,
+  "R_negative": 457,
+  "input_witness_violations": 0,
+  "selected_swing_start": 18.354999999999908,
+  "selected_swing_end": 18.754999999999907
+}

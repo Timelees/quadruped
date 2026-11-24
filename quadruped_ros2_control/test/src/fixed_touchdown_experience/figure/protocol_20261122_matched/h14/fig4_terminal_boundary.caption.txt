@@ -1,0 +1,1 @@
+Offline production algorithm. Original and updated terminal p/v/a residual norms: [5.551115123125783e-17, 3.469446951953614e-18, 1.8372071161848523e-13]. The dashed reference is not an unconstrained ablation.

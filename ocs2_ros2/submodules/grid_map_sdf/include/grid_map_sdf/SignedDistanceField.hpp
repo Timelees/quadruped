@@ -33,6 +33,13 @@ namespace grid_map
         double getDistanceAt(const Position3& position) const;
         Vector3 getDistanceGradientAt(const Position3& position) const;
         double getInterpolatedDistanceAt(const Position3& position) const;
+        struct DistanceModel {
+            double distance;
+            Vector3 gradient;
+        };
+        // One C1 tricubic field and its exact derivative, in grid cell-centre
+        // coordinates. Existing nearest-voxel APIs retain their legacy behavior.
+        DistanceModel getContinuousDistanceModel(const Position3& position) const;
         void convertToPointCloud(pcl::PointCloud<pcl::PointXYZI>& points) const;
         std::vector<Matrix>& getData()  {
             std::lock_guard<std::mutex> lock(sdfMutex_);

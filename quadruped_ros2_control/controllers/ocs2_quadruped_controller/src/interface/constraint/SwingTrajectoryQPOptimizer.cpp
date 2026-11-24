@@ -87,26 +87,51 @@ namespace ocs2::legged_robot {
 // at (xy) and the trailing calf, which reaches back along the motion direction
 // and therefore meets a riser the foot has already passed. Both bounds are
 // taken with the same corridor margins, so neither body is assumed to dominate.
-// Only the corridor margin fades at a contact. The terrain itself stays hard:
-// fading it too would silently weaken the obstacle bound and the QP would answer
-// by raising the whole swing instead. The contact height is a floor, because a
-// foot lifting off on the ground next to a smeared map cell must not be asked
-// to climb that cell's height.
+// A measured support and its observed map tile can differ slightly. Enforce
+// their residual with the same C2 contact envelope as the clearance. Applying a
+// constant residual to a zero-v/a endpoint makes the neighbouring hull rows
+// infeasible even when the constant endpoint rows are discarded. Other tiles,
+// in particular every taller obstacle, retain the full geometric bound.
 double SwingTrajectoryQpOptimizer::terrainLowerBound(const Eigen::Vector2d &xy,
                                                      const Eigen::Vector2d &heading,
                                                      double envelope, double contactHeight,
-                                                     double footTerrain) const {
+                                                     const Eigen::Vector3d& support,
+                                                     bool& completeCoverage) const {
+    constexpr double supportHeightTolerance = .005;
+    const auto supportHeight = [&](double height, double footprintDistance) {
+        if (footprintDistance <= config_.footRadius &&
+            std::abs(height-support.z()) <= supportHeightTolerance) {
+            return height-std::max(0.0,height-support.z())*(1.0-envelope);
+        }
+        return height;
+    };
+    double footTerrain = -std::numeric_limits<double>::infinity();
+    const auto height = [&](const Eigen::Vector2d& point) {
+        try { return supportHeight(terrainInterface_->getHeight(point.x(),point.y()),
+                                   (point-support.head<2>()).norm()); }
+        catch (const TerrainUnavailable&) {
+            completeCoverage = false;
+            return -std::numeric_limits<double>::infinity();
+        }
+    };
+    footTerrain = height(xy);
     double calfBound = footTerrain;
-    for (int k = 1; k <= config_.calfSamples; ++k) {
+    for (int k = 1; config_.calfLength > 0.0 && k <= config_.calfSamples; ++k) {
         const double distance = config_.calfLength * k / config_.calfSamples;
-        const Eigen::Vector2d tail = xy - distance * heading;
-        // The shank rises going back from the foot, so the same clearance at
-        // distance d is a lower foot height by distance * slope.
-        const double shankHeight =
-            terrainInterface_->getHeight(tail.x(), tail.y()) - config_.calfSlope * distance;
-        calfBound = std::max(calfBound, shankHeight);
+        calfBound = std::max(calfBound, height(xy-distance*heading)-config_.calfSlope*distance);
     }
-    const double footSphere = terrainInterface_->getSphereClearanceUpperBound(xy, xy, config_.footRadius);
+    double footSphere=-std::numeric_limits<double>::infinity();
+    const auto pad=Eigen::Vector2d::Constant(config_.footRadius).eval();
+    for (const auto& prism:terrainInterface_->getCollisionPrisms(xy-pad,xy+pad)) {
+        const Eigen::Vector2d distance=(prism.minXY-xy).cwiseMax(xy-prism.maxXY).cwiseMax(0.0);
+        if (distance.squaredNorm()>config_.footRadius*config_.footRadius) continue;
+        if (!std::isfinite(prism.height)) { completeCoverage=false; continue; }
+        const double supportDistance=(prism.minXY-support.head<2>())
+            .cwiseMax(support.head<2>()-prism.maxXY).cwiseMax(0.0).norm();
+        footSphere=std::max(footSphere,supportHeight(prism.height,supportDistance)+
+            std::sqrt(std::max(0.0,config_.footRadius*config_.footRadius-distance.squaredNorm()))-
+            config_.footRadius);
+    }
     // Contact height is a floor, not another terrain elevation. Adding it
     // counted a raised landing surface twice (and zero clipped negative maps).
     return std::max(std::max(footSphere, calfBound) +
@@ -135,6 +160,7 @@ SwingTrajectoryQpOptimizer::SwingTrajectoryQpOptimizer(SwingTrajectoryQpConfig c
                              config_.jerkSmoothnessWeight,
                              config_.groundClearance,
                              config_.footRadius,
+                             config_.shinRadius, config_.kneeRadius, config_.shinClearanceMargin,
                              config_.hessianRegularization};
     for (double value : values) {
         if (!std::isfinite(value) || value < 0) {
@@ -146,9 +172,37 @@ SwingTrajectoryQpOptimizer::SwingTrajectoryQpOptimizer(SwingTrajectoryQpConfig c
     if (config_.hessianRegularization == 0) {
         throw std::invalid_argument("Positive QP regularization is required.");
     }
+    const int n=config_.numControlPoints;
+    BSpline curve(5);
+    const auto zero=Eigen::VectorXd::Zero(n).eval();
+    curve.setControlPoints(zero,zero,zero);
+    curve.setKnots(curve.generateKnots(n,0,1));
+    const int fitSamples=std::max(config_.numCurveSamples,8*n);
+    fitBasis_=curve.generateSplineBasis(Eigen::VectorXd::LinSpaced(fitSamples,0,1));
+    constraintBasis_=curve.generateSplineBasis(Eigen::VectorXd::LinSpaced(config_.numCurveSamples,0,1));
+    // A product of quintic bases has degree at most ten. Six-point
+    // Gauss-Legendre integration is exact on each knot span, independent of
+    // the number of visualization/constraint samples.
+    constexpr double nodes[]={-.932469514203152,-.661209386466265,-.238619186083197,
+                               .238619186083197, .661209386466265, .932469514203152};
+    constexpr double quadratureWeights[]={.171324492379170,.360761573048139,.467913934572691,
+                                          .467913934572691,.360761573048139,.171324492379170};
+    for (auto& G:derivativeGram_) G=Eigen::MatrixXd::Zero(n,n);
+    for (const auto& span:extractPolynomialSegments(curve)) {
+        for (int k=0;k<6;++k) {
+            const double phase=.5*(span.start+span.end)+.5*(span.end-span.start)*nodes[k];
+            const double weight=.5*(span.end-span.start)*quadratureWeights[k];
+            const Eigen::VectorXd t=Eigen::VectorXd::Constant(1,phase);
+            for (int order=0;order<=3;++order) {
+                const Eigen::MatrixXd D=curve.generateSplineDerivativeBasis(t,order);
+                derivativeGram_[order].noalias()+=weight*D.transpose()*D;
+            }
+        }
+    }
 }
 // Generate violated rows within one budget; terrain and workspace remain hard.
-bool SwingTrajectoryQpOptimizer::solveQp(const Eigen::MatrixXd &hessian, const Eigen::MatrixXd &constraints,
+bool SwingTrajectoryQpOptimizer::solveQp(const Eigen::MatrixXd &hessian, const Eigen::VectorXd &gradient,
+                                         const Eigen::MatrixXd &constraints,
                                          const Eigen::VectorXd &lowerBounds,
                                          const Eigen::VectorXd &refControlZ, Eigen::VectorXd &solution,
                                          int &iterations) const {
@@ -190,17 +244,12 @@ bool SwingTrajectoryQpOptimizer::solveQp(const Eigen::MatrixXd &hessian, const E
             activeRows.push_back(row);
         } else if (constraints.row(row).dot(refControlZ) <
                    lowerBounds[row] - kConstraintViolationTolerance) {
-            // The first and last control points are fixed by the foothold
-            // schedule, so these rows carry no decision variable. Rejecting the
-            // whole QP over them discards every correctable constraint as well:
-            // a foot lifting off next to a 60 mm obstacle is "in violation" for
-            // the sphere-expanded bound at s=0, which no trajectory could fix.
-            // Keep optimizing the free rows; report the residual for diagnosis.
             ++infeasibleFixedRows;
             if (config_.verbose) {
                 std::cerr << "Swing QP fixed endpoint out of bound: row=" << row
                           << ", residual=" << constraints.row(row).dot(refControlZ) - lowerBounds[row] << '\n';
             }
+            return false;
         }
     }
     const int nActive = static_cast<int>(activeRows.size());
@@ -226,46 +275,14 @@ bool SwingTrajectoryQpOptimizer::solveQp(const Eigen::MatrixXd &hessian, const E
             (lowerBounds[row] - constraints.row(row).dot(refControlZ)) / scale);
     }
     const int nUsable = nActive;
-    QpVector g = QpVector::Zero(nQpVariables);
+    QpVector g = (gradient.segment(3, nV) / objectiveScale).cast<qpOASES::real_t>();
     // Constraint generation: solve a subset, then check EVERY active row.
     // A subset optimum feasible for all active rows is also optimal for the
     // full convex QP. Constant rows were checked against the reference above.
     QpVector primal = QpVector::Zero(nQpVariables);
     std::vector<int> workingRows;
     int budget = config_.qpMaxWorkingSetRecalculations;
-    while (primal.allFinite()) {
-        // Find the worst violated active constraint.
-        int worstActive = -1;
-        double worstResidual = 0.0;
-        solution = refControlZ;
-        solution.segment(3, nV) += primal.head(nV).cast<double>();
-        for (int i = 0; i < nUsable; ++i) {
-            const double r = constraints.row(activeRows[i]).dot(solution) - lowerBounds[activeRows[i]];
-            if (r < worstResidual) {
-                worstResidual = r;
-                worstActive = i;
-            }
-        }
-        if (worstActive < 0 || worstResidual >= -kConstraintViolationTolerance) {
-            // Every free row is satisfied. Fixed-endpoint rows cannot be
-            // improved by the QP and were reported when the rows were built, so
-            // they must not veto this solution.
-            if (config_.verbose) {
-                std::cerr << "Swing QP solved: variables=" << nV << ", active_constraints=" << nUsable
-                          << "/" << nC << ", generated=" << workingRows.size()
-                          << ", iterations=" << config_.qpMaxWorkingSetRecalculations - budget
-                          << ", fixed_rows_out_of_bound=" << infeasibleFixedRows << '\n';
-            }
-            iterations = config_.qpMaxWorkingSetRecalculations - budget;
-            return true;
-        }
-        if (budget <= 0 || std::find(workingRows.begin(), workingRows.end(), worstActive) != workingRows.end()) {
-            const int origRow = activeRows[worstActive];
-            std::cerr << "Swing QP constraint generation failed: row=" << origRow
-                      << ", residual=" << worstResidual << ", remaining=" << budget << '\n';
-            return false;
-        }
-        workingRows.push_back(worstActive);
+    while (budget > 0) {
         QpMatrix selectedA(workingRows.size(), nQpVariables);
         QpVector selectedLower(workingRows.size());
         for (size_t row = 0; row < workingRows.size(); ++row) {
@@ -292,20 +309,47 @@ bool SwingTrajectoryQpOptimizer::solveQp(const Eigen::MatrixXd &hessian, const E
         iterations = config_.qpMaxWorkingSetRecalculations - budget;
         if (status != qpOASES::SUCCESSFUL_RETURN ||
             problem.getPrimalSolution(primal.data()) != qpOASES::SUCCESSFUL_RETURN) {
-            const int origRow = activeRows[worstActive];
             std::cerr << "Swing QP failed: status=" << status << ", generated=" << workingRows.size()
-                      << ", remaining=" << budget << ", row=" << origRow
-                      << ", residual=" << worstResidual << '\n';
+                      << ", remaining=" << budget << '\n';
             return false;
         }
         // init() takes primal as an initial guess, not an output buffer. Check
         // the newly retrieved solution before it can be accepted as feasible.
         if (!primal.allFinite() || primal.norm() > kMaxPrimalNorm) {
             std::cerr << "Swing QP divergence detected: primal_norm=" << primal.norm()
-                      << ", last_row=" << activeRows[worstActive]
-                      << ", free_norm=" << A.row(workingRows.back()).norm() << '\n';
+                      << '\n';
             return false;
         }
+        // Find the worst violated active constraint.
+        int worstActive = -1;
+        double worstResidual = 0.0;
+        solution = refControlZ;
+        solution.segment(3, nV) += primal.head(nV).cast<double>();
+        for (int i = 0; i < nUsable; ++i) {
+            const double r = constraints.row(activeRows[i]).dot(solution) - lowerBounds[activeRows[i]];
+            if (r < worstResidual) {
+                worstResidual = r;
+                worstActive = i;
+            }
+        }
+        if (worstActive < 0 || worstResidual >= -kConstraintViolationTolerance) {
+            // Every free row and every fixed contact row is satisfied.
+            if (config_.verbose) {
+                std::cerr << "Swing QP solved: variables=" << nV << ", active_constraints=" << nUsable
+                          << "/" << nC << ", generated=" << workingRows.size()
+                          << ", iterations=" << config_.qpMaxWorkingSetRecalculations - budget
+                          << ", fixed_rows_out_of_bound=" << infeasibleFixedRows << '\n';
+            }
+            iterations = config_.qpMaxWorkingSetRecalculations - budget;
+            return true;
+        }
+        if (budget <= 0 || std::find(workingRows.begin(), workingRows.end(), worstActive) != workingRows.end()) {
+            const int origRow = activeRows[worstActive];
+            std::cerr << "Swing QP constraint generation failed: row=" << origRow
+                      << ", residual=" << worstResidual << ", remaining=" << budget << '\n';
+            return false;
+        }
+        workingRows.push_back(worstActive);
     }
     return false;
 }
@@ -326,7 +370,7 @@ void SwingTrajectoryQpOptimizer::sampleReferenceTrajectoryToControlPoints(
 
     const int fitSampleCount = std::max(config_.numCurveSamples, 8 * config_.numControlPoints);
     const Eigen::VectorXd fitParams = Eigen::VectorXd::LinSpaced(fitSampleCount, 0.0, 1.0);
-    const Eigen::MatrixXd fitBasis = referenceFitSpline.generateSplineBasis(fitParams);
+    const Eigen::MatrixXd& fitBasis = fitBasis_;
     Eigen::VectorXd referenceCurveZ(fitSampleCount);
     for (int i = 0; i < fitSampleCount; ++i) {
         const double t = swingStartTime + fitParams[i] * (swingFinalTime - swingStartTime);
@@ -354,10 +398,18 @@ void SwingTrajectoryQpOptimizer::sampleReferenceTrajectoryToControlPoints(
                               endpointAcceleration(1, n - 3);
     const Eigen::VectorXd fittedControlZ =
         fitReferenceControlPointsToCurve(fitBasis, referenceCurveZ, boundaryControlZ);
+    // Legacy callers supply a height-only spline and separate XY endpoints.
+    const bool hasHorizontalReference =
+        (refSpline.getPosition(swingStartTime)-liftOffPos3d).head<2>().norm()<1e-6 &&
+        (refSpline.getPosition(swingFinalTime)-touchDownPos3d).head<2>().norm()<1e-6;
     Eigen::MatrixXd horizontal(fitSampleCount, 2);
     for (int i = 0; i < fitSampleCount; ++i) {
-        horizontal.row(i) =
-            (liftOffPos3d + swingProgress(fitParams[i]) * (touchDownPos3d - liftOffPos3d)).head<2>();
+        const double time=swingStartTime+fitParams[i]*duration;
+        // Preserve the reference's lift/transfer timing. Regenerating a
+        // smoothstep here moves the foot toward a bar before the calf rises.
+        const Eigen::Vector3d point=hasHorizontalReference ? refSpline.getPosition(time) :
+            liftOffPos3d+swingProgress(fitParams[i])*(touchDownPos3d-liftOffPos3d);
+        horizontal.row(i) = point.head<2>().transpose();
     }
     Eigen::VectorXd xy[2];
     for (int axis = 0; axis < 2; ++axis) {
@@ -384,7 +436,8 @@ void SwingTrajectoryQpOptimizer::sampleReferenceTrajectoryToControlPoints(
 
 SwingTrajectoryQpOptimizer::OptimizedTrajectory SwingTrajectoryQpOptimizer::optimizeSwingTrajectory(
     const BSpline &reference, scalar_t start, scalar_t end, const Eigen::Vector3d &liftOff,
-    const Eigen::Vector3d &touchDown, const HeightBounds &workspace, TerrainMapTiming map) const {
+    const Eigen::Vector3d &touchDown, const HeightBounds &workspace, TerrainMapTiming map,
+    const CollisionClearance& legClearance) const {
     if (!std::isfinite(start) || !std::isfinite(end) || end <= start || !liftOff.allFinite() ||
         !touchDown.allFinite()) {
         throw std::invalid_argument("Finite endpoints and positive swing duration are required.");
@@ -411,53 +464,30 @@ SwingTrajectoryQpOptimizer::OptimizedTrajectory SwingTrajectoryQpOptimizer::opti
         result.referenceCertificate.witnessTime = start + duration * result.referenceCertificate.witnessTime;
     }
     const Eigen::VectorXd phases = Eigen::VectorXd::LinSpaced(config_.numCurveSamples, 0, 1);
-    const Eigen::MatrixXd B = curve.generateSplineBasis(phases);
-    // Scan for max obstacle height in the swing path for adaptive constraint margins.
-    double maxObstacleHeight = 0.0;
-    try {
-        for (int i = 0; i < phases.size(); ++i) {
-            const auto point = curve.getPosition(phases[i]);
-            const double h = terrainInterface_->getHeight(point.x(), point.y());
-            maxObstacleHeight = std::max(maxObstacleHeight, h);
-        }
-    } catch (const TerrainUnavailable& e) {
-        result.corridor.failureReason = e.what();
-        return result;
-    }
-    // Reference peak height (mid-swing) - for logging only.
-    const double refPeakHeight = z.maxCoeff();
-    // Keep original position tracking weight - reducing it causes QP divergence.
-    // The obstacle handling is done through constraint margins, not objective relaxation.
-    Eigen::MatrixXd objective = config_.positionTrackingWeight * B.transpose() * B / phases.size();
-    if (config_.verbose && maxObstacleHeight > 0.06) {
-        std::cerr << "[SwingQP] Obstacle scan: maxObstacle=" << maxObstacleHeight
-                  << ", refPeak=" << refPeakHeight << '\n';
-    }
-    // derivative bases are already expressed in s in [0,1]; scaling them by
-    // 1/(2*pi)^order made the jerk term ~1e-6 of the position term, so the
-    // optimizer was effectively unconstrained in smoothness and answered with
-    // per-control-point wiggles. Physical-time scaling by the swing period
-    // keeps the three derivative weights commensurate with position tracking.
-    const double weights[] = {config_.velocityTrackingWeight, config_.accelerationTrackingWeight,
-                              config_.jerkSmoothnessWeight};
-    for (int order = 1; order <= 3; ++order) {
-        const Eigen::MatrixXd D =
-            curve.generateSplineDerivativeBasis(phases, order) / std::pow(duration, order);
-        objective.noalias() += weights[order - 1] * D.transpose() * D / phases.size();
-    }
-    // Use original controlPointTrackingWeight - do not scale it down.
-    objective.diagonal().array() += config_.controlPointTrackingWeight + config_.hessianRegularization;
+    const Eigen::MatrixXd& B = constraintBasis_;
+    bool completeCoverage = true;
+    Eigen::MatrixXd gram[4];
+    for (int order=0;order<=3;++order)
+        gram[order]=derivativeGram_[order]/std::pow(duration,2*order);
+    Eigen::MatrixXd tracking=config_.positionTrackingWeight*gram[0]+
+        config_.velocityTrackingWeight*gram[1]+config_.accelerationTrackingWeight*gram[2];
+    tracking.diagonal().array()+=config_.controlPointTrackingWeight+config_.hessianRegularization;
+    const Eigen::MatrixXd jerk=config_.jerkSmoothnessWeight*gram[3];
+    const Eigen::MatrixXd objective=tracking+jerk;
+    // For z=z_ref+delta, TOTAL jerk adds this linear term. Minimizing
+    // delta's jerk alone preserves a flat-topped or oscillatory reference.
+    const Eigen::VectorXd gradient=2*jerk*z;
     std::vector<Eigen::RowVectorXd> rows;
     std::vector<double> bounds;
     auto append = [&](const Eigen::MatrixXd &map, const Eigen::VectorXd &lower) {
         for (int i = 0; i < map.rows(); ++i) {
+            if (lower[i] == -std::numeric_limits<double>::infinity()) continue;
             rows.push_back(map.row(i));
             bounds.push_back(lower[i]);
         }
     };
-    // Motion direction of the straight XY reference, used to place the calf
-    // behind the foot. XY is fixed by the reference, so a single heading holds
-    // for the whole swing.
+    // Endpoint heading for the optional legacy calf envelope. Production calf
+    // geometry uses IK at the actual fitted XY position instead.
     Eigen::Vector2d heading = (touchDown - liftOff).head<2>();
     heading = heading.norm() > 1e-9 ? heading.normalized() : Eigen::Vector2d::Zero();
     // Build immutable 3D cells in sphere-centre coordinates. Retain all planes;
@@ -467,11 +497,13 @@ SwingTrajectoryQpOptimizer::OptimizedTrajectory SwingTrajectoryQpOptimizer::opti
         result.corridor = buildTerrainSafetyCorridor(*terrainInterface_, curve, config_.corridorConfig,
             config_.subdivisionsPerSpan,
             config_.geometryMode == SwingGeometryMode::Bezier ? HullBasis::Bezier : HullBasis::Minvo, map, end);
-        if (!result.corridor.valid) {
+        if (!result.corridor.valid &&
+            (!result.corridor.hasUnknownTerrain || result.corridor.cells.empty())) {
             if (config_.verbose) std::cerr << "Swing corridor unavailable: " << result.corridor.failureReason << '\n';
             return result;
         }
-        corridorRows = corridorControlPointConstraints(result.corridor);
+        completeCoverage = !result.corridor.hasUnknownTerrain;
+        corridorRows = corridorControlPointConstraints(result.corridor, true);
         for (int i = 0; i < corridorRows.A.rows(); ++i) {
             const Eigen::RowVectorXd zRow = corridorRows.A.row(i).tail(n);
             const double upper = corridorRows.b[i] - corridorRows.A.row(i).head(n).dot(x) -
@@ -494,13 +526,16 @@ SwingTrajectoryQpOptimizer::OptimizedTrajectory SwingTrajectoryQpOptimizer::opti
             for (int i = 0; i < phases.size(); ++i) {
                 const auto point = curve.getPosition(phases[i]);
                 const double s = phases[i];
-                rows.push_back(B.row(i));
                 const double contactEnvelope = swingProgress(2 * std::min(s, 1 - s));
                 const double contactHeight =
                     s <= 0.0 ? liftOff.z() : (s >= 1.0 ? touchDown.z() : -std::numeric_limits<double>::infinity());
-                bounds.push_back(terrainLowerBound(point.head<2>().transpose(), heading, contactEnvelope,
-                                                   contactHeight,
-                                                   terrainInterface_->getHeight(point.x(), point.y())));
+                double terrainBound = terrainLowerBound(point.head<2>().transpose(), heading, contactEnvelope,
+                                                   contactHeight, s<=.5 ? liftOff:touchDown,
+                                                   completeCoverage);
+                if (std::isfinite(terrainBound)) {
+                    rows.push_back(B.row(i));
+                    bounds.push_back(terrainBound);
+                }
             }
         } else {
             const auto controls = curve.getControlPoints();
@@ -543,9 +578,9 @@ SwingTrajectoryQpOptimizer::OptimizedTrajectory SwingTrajectoryQpOptimizer::opti
                     // actually occupies.
                     const PolynomialSegment identity{piece.start, piece.end, Eigen::MatrixXd::Identity(6, 6)};
                     const Eigen::MatrixXd xyHull = hullMap(piece, basis) * controls;
-                    const Eigen::VectorXd clearance =
+                    const Eigen::VectorXd contactEnvelopeHull =
                         hullMap(identity, basis) *
-                        clearanceBezier(piece.start, piece.end, config_.groundClearance);
+                        clearanceBezier(piece.start, piece.end, 1.0);
                     Eigen::VectorXd lower(6);
                     for (int i = 0; i < 6; ++i) {
                         const Eigen::Vector2d xy = xyHull.row(i).head<2>().transpose();
@@ -554,14 +589,13 @@ SwingTrajectoryQpOptimizer::OptimizedTrajectory SwingTrajectoryQpOptimizer::opti
                         // the calf bound can demand height at the fixed lift-off
                         // and touchdown control points where the foot must meet
                         // the surface.
-                        const double contactEnvelope =
-                            config_.groundClearance > 0.0
-                                ? clearance[i] / config_.groundClearance
-                                : 0.0;
+                        const double contactEnvelope = contactEnvelopeHull[i];
                         const double contactHeight =
                             piece.start <= 0.0 ? liftOff.z() : (piece.end >= 1.0 ? touchDown.z() : -std::numeric_limits<double>::infinity());
-                        lower[i] = terrainLowerBound(xy, heading, contactEnvelope, contactHeight,
-                                                     terrainInterface_->getHeight(xy.x(), xy.y()));
+                        double bound = terrainLowerBound(xy, heading, contactEnvelope, contactHeight,
+                                                     piece.end<=.5 ? liftOff:touchDown,
+                                                     completeCoverage);
+                        lower[i] = bound;
                     }
                     append(map, lower);
                 }
@@ -569,20 +603,25 @@ SwingTrajectoryQpOptimizer::OptimizedTrajectory SwingTrajectoryQpOptimizer::opti
         }
         appendDerivativeRows(curve, duration,
             Eigen::Vector3d(config_.maxVelocity, config_.maxAcceleration, config_.maxJerk), rows, bounds);
-        if (workspace) {
+        if (workspace && !legClearance) {
             // guardrail: sampled IK sections remain a kinematic approximation, not a
             // continuous certificate.
-            Eigen::MatrixXd sections(2, n);
-            for (int k = 0; k < n; ++k) {
-                const double phase = double(k) / (n - 1);
+            // With a full-leg callback, generate sections only at unreachable
+            // candidate samples below. Searching both boundaries at every knot
+            // before checking the actual curve repeats hundreds of IK solves
+            // even on flat ground and delays the whole MPC policy.
+            const int sectionCount = std::min(n, 15);
+            Eigen::MatrixXd sections(2, sectionCount);
+            for (int k = 0; k < sectionCount; ++k) {
+                const double phase = double(k) / (sectionCount - 1);
                 sections.col(k) = workspace(start + duration * phase, curve.getPosition(phase));
                 if (!sections.col(k).allFinite() || sections(0, k) > sections(1, k)) {
                     throw std::runtime_error("Invalid IK workspace bounds.");
                 }
             }
             for (int i = 0; i < phases.size(); ++i) {
-                const double index = phases[i] * (n - 1);
-                const int k = std::min(int(index), n - 2);
+                const double index = phases[i] * (sectionCount - 1);
+                const int k = std::min(int(index), sectionCount - 2);
                 Eigen::Vector2d limits =
                     (1 - (index - k)) * sections.col(k) + (index - k) * sections.col(k + 1);
                 rows.push_back(B.row(i));
@@ -597,6 +636,9 @@ SwingTrajectoryQpOptimizer::OptimizedTrajectory SwingTrajectoryQpOptimizer::opti
         }
         return result;
     }
+    const Eigen::VectorXd middle=Eigen::VectorXd::Constant(1,.5);
+    rows.push_back(curve.generateSplineBasis(middle).row(0));
+    bounds.push_back(reference.getPosition(.5*(start+end)).z());
     // Terminal box and normal speed window are rows of Eq. (22), even when
     // the last three fixed controls make them constant in the condensed QP.
     const auto last = extractPolynomialSegments(curve).back();
@@ -619,39 +661,132 @@ SwingTrajectoryQpOptimizer::OptimizedTrajectory SwingTrajectoryQpOptimizer::opti
     }
     result.constraintRows = rows.size();
     Eigen::VectorXd solution;
-    if (!solveQp(2 * objective, A, lower, z, solution, result.workingSetIterations)) {
+    if (!solveQp(2 * objective, gradient, A, lower, z, solution, result.workingSetIterations)) {
         return result;
     }
-    // The condensed solver intentionally tolerates fixed contact-envelope rows.
-    // Terminal-set rows are a separate contract and cannot inherit that policy.
+    // Recheck the terminal contract after the condensed solve.
     if ((lower.tail(4) - A.bottomRows(4) * solution).maxCoeff() > kConstraintViolationTolerance) {
         return result;
     }
-    result.correctionCost = (solution - z).dot(objective * (solution - z));
-    // Log workspace constraint impact on flat terrain
-    if (config_.verbose && workspace) {
-        double maxWorkspaceViolation = 0;
-        double maxCorrection = 0;
-        for (int i = 0; i < solution.size(); ++i) {
-            maxCorrection = std::max(maxCorrection, std::abs(solution[i] - z[i]));
+    auto physicalCurve=curve;
+    // Sequentially impose actual calf clearance in the same trajectory QP.
+    // guardrail: local linearization plus 41-point nonlinear verification is
+    // not a continuous whole-leg collision certificate.
+    for (int attempt=0; ; ++attempt) {
+        curve.setControlPoints(x,y,solution);
+        physicalCurve=curve;
+        physicalCurve.setKnots(physicalCurve.generateKnots(n,start,end));
+        std::vector<LegClearanceResult> legSamples;
+        bool reachable=true;
+        if (legClearance) {
+            legSamples.reserve(41);
+            try {
+                for (int i=0;i<=40;++i) {
+                    const double time=start+duration*i/40.;
+                    legSamples.push_back(legClearance(time,physicalCurve.getPosition(time)));
+                    const double distance=legSamples[i].distance;
+                    // +infinity means no known occupied column. IK failure is
+                    // -infinity; neither it nor NaN may supply a continuation.
+                    reachable=reachable && !std::isnan(distance) &&
+                        distance!=-std::numeric_limits<double>::infinity();
+                }
+            } catch (const std::runtime_error& e) {
+                if (config_.verbose) std::cerr<<"Swing calf post-check unavailable: "<<e.what()<<'\n';
+                return result;
+            }
         }
-        if (maxCorrection > 0.001) {  // Only log if correction is significant
-            std::cerr << "[SwingQP] Workspace impact: maxCorrection=" << maxCorrection
-                      << ", cost=" << result.correctionCost << '\n';
+        // Keep the first foot-feasible smooth curve before nonlinear calf
+        // refinement. Discarding it on IK/calf failure used to restore a seed
+        // that could intersect the same obstacle already constrained by the QP.
+        if (reachable && !result.footFeasibleFallback) {
+            const auto derivatives=swingDerivativeBounds(physicalCurve);
+            Eigen::VectorXd q(3*n);q<<x,y,solution;
+            const bool footRowsHold=!config_.safetyCorridorEnabled ||
+                (corridorRows.A*q-corridorRows.b).maxCoeff()<=kConstraintViolationTolerance;
+            if (footRowsHold && derivatives.allFinite() &&
+                derivatives.row(0).maxCoeff()<=config_.maxVelocity+1e-7 &&
+                derivatives.row(1).maxCoeff()<=config_.maxAcceleration+1e-7 &&
+                derivatives.row(2).maxCoeff()<=config_.maxJerk+1e-7 &&
+                (!config_.verifyOutput || certifier.check(curve,config_.footRadius).status!=CollisionStatus::CollisionDetected))
+                result.footFeasibleFallback=std::make_shared<BSpline>(physicalCurve);
         }
-    }
-    if (config_.safetyCorridorEnabled) {
-        Eigen::VectorXd q(3 * n);
-        q << x, y, solution;
-        result.corridorMaxViolation = (corridorRows.A * q - corridorRows.b).maxCoeff();
-        if (result.corridorMaxViolation > kConstraintViolationTolerance) {
+        bool clear=true;
+        if (legClearance) {
+            try {
+                for (int i=0; i<=40; ++i) {
+                    const double phase=i/40.0;
+                    const double time=start+duration*phase;
+                    const auto point=physicalCurve.getPosition(time);
+                    const auto sample=legSamples[i];
+                    completeCoverage = completeCoverage && sample.observed;
+                    const double clearance=sample.distance;
+                    if (!std::isnan(clearance) && clearance>=-1e-4) continue;
+                    clear=false;
+                    if (attempt>=2) break;
+                    const Eigen::VectorXd parameter=Eigen::VectorXd::Constant(1,phase);
+                    const Eigen::RowVectorXd basis=curve.generateSplineBasis(parameter).row(0);
+                    if (std::isfinite(clearance)) {
+                        // Pull the actual IK/capsule clearance back into the
+                        // fixed-XY height QP. Re-linearize only at an offending
+                        // candidate, instead of searching disconnected safe
+                        // height branches before optimizing a smooth curve.
+                        constexpr double step=1e-3;
+                        Eigen::Vector3d above=point,below=point;
+                        above.z()+=step;below.z()-=step;
+                        const double upperGap=legClearance(time,above).distance;
+                        const double lowerGap=legClearance(time,below).distance;
+                        double slope=std::numeric_limits<double>::quiet_NaN();
+                        if (std::isfinite(upperGap) && std::isfinite(lowerGap))
+                            slope=(upperGap-lowerGap)/(2*step);
+                        else if (std::isfinite(upperGap)) slope=(upperGap-clearance)/step;
+                        else if (std::isfinite(lowerGap)) slope=(clearance-lowerGap)/step;
+                        if (!std::isfinite(slope) || std::abs(slope)<1e-6) break;
+                        const int row=A.rows();
+                        A.conservativeResize(row+1,n);lower.conservativeResize(row+1);
+                        A.row(row)=slope*basis;
+                        lower[row]=slope*point.z()-clearance;
+                    } else {
+                        // IK failure is a reachability issue, not a collision
+                        // normal. Restore the kinematic section at this time.
+                        if (!workspace) break;
+                        const auto limits=workspace(time,point);
+                        if (!limits.allFinite() || limits[0]>limits[1]) break;
+                        const int row=A.rows();
+                        A.conservativeResize(row+2,n);lower.conservativeResize(row+2);
+                        A.row(row)=basis;lower[row]=limits[0];
+                        A.row(row+1)=-basis;lower[row+1]=-limits[1];
+                    }
+                    // Add every violated sample from this candidate in one
+                    // convex subproblem; a single first-hit cut can leave the
+                    // rest of a thin bar outside the bounded retry budget.
+                }
+            } catch (const std::runtime_error& e) {
+                result.corridorCertified=false;
+                if (config_.verbose) std::cerr<<"Swing calf post-check unavailable: "<<e.what()<<'\n';
+                return result;
+            }
+        }
+        if (clear) break;
+        if (attempt>=2 || !solveQp(2*objective,gradient,A,lower,z,solution,result.workingSetIterations)) {
+            if (config_.verbose) std::cerr<<"Swing calf post-check failed after refinement.\n";
+            result.corridorCertified=false;
             return result;
         }
-        result.corridorCertified = true;
     }
-    curve.setControlPoints(x, y, solution);
-    auto physicalCurve = curve;
-    physicalCurve.setKnots(physicalCurve.generateKnots(n, start, end));
+    result.constraintRows=A.rows();
+    result.correctionCost=(solution-z).dot(objective*(solution-z));
+    if (config_.safetyCorridorEnabled) {
+        Eigen::VectorXd q(3*n);
+        q<<x,y,solution;
+        result.corridorMaxViolation=(corridorRows.A*q-corridorRows.b).maxCoeff();
+        if (result.corridorMaxViolation>kConstraintViolationTolerance) return result;
+        result.corridorCertified=result.corridor.valid && completeCoverage;
+        if (!completeCoverage) {
+            result.corridor.valid=false;
+            result.corridor.hasUnknownTerrain=true;
+            result.corridor.failureReason="Incomplete terrain coverage; known obstacles constrained.";
+        }
+    }
     result.derivativeBounds = swingDerivativeBounds(physicalCurve);
     if (!result.derivativeBounds.allFinite() ||
         result.derivativeBounds.row(0).maxCoeff() > config_.maxVelocity + 1e-7 ||

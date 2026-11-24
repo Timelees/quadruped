@@ -26,6 +26,8 @@
 #include <Eigen/Dense>
 #include <algorithm>
 #include <iomanip>
+#include <fstream>
+#include <sstream>
 
 #include "ocs2_quadruped_controller/interface/LeggedRobotPreComputation.h"
 #include "ocs2_quadruped_controller/interface/constraint/FrictionConeConstraint.h"
@@ -39,6 +41,7 @@
 // Boost
 #include <boost/filesystem/operations.hpp>
 #include <boost/filesystem/path.hpp>
+#include <boost/uuid/detail/sha1.hpp>
 
 namespace ocs2::legged_robot
 {
@@ -95,6 +98,7 @@ namespace ocs2::legged_robot
         }
 
         mpc_settings_ = mpc::loadSettings(task_file, "mpc", verbose);
+        model_cache_root_ = model_settings_.modelFolderCppAd;
         sqp_settings_ = sqp::loadSettings(task_file, "sqp", verbose);
         rollout_settings_ = rollout::loadSettings(task_file, "rollout", verbose);
     }
@@ -262,6 +266,29 @@ namespace ocs2::legged_robot
             centroidal_model::loadDefaultJointState(pinocchio_interface_ptr_->getModel().nq - 6, reference_file),
             model_settings_.contactNames3DoF,
             model_settings_.contactNames6DoF);
+
+        // Generated functions bake in the robot model, nominal configuration,
+        // contact ordering and centroidal mapping. A matching library name alone
+        // must never select a function generated for an older/different model.
+        // Bump this revision when the generated mapping implementation changes.
+        std::ifstream urdf(urdf_file, std::ios::binary);
+        if (!urdf) throw std::runtime_error("Cannot read URDF for the automatic differentiation cache.");
+        std::ostringstream description;
+        description << "centroidal-mapping-v1\n" << __VERSION__ << '\n' << urdf.rdbuf()
+                    << '\n' << static_cast<int>(centroidal_model_info_.centroidalModelType)
+                    << '\n' << std::setprecision(17) << centroidal_model_info_.qPinocchioNominal.transpose();
+        for (const auto& names : {model_settings_.jointNames, model_settings_.contactNames3DoF,
+                                  model_settings_.contactNames6DoF})
+            for (const auto& name : names) description << '\n' << name;
+        const auto contents = description.str();
+        boost::uuids::detail::sha1 hash;
+        hash.process_bytes(contents.data(), contents.size());
+        unsigned digest[5];
+        hash.get_digest(digest);
+        std::ostringstream key;
+        for (auto word : digest) key << std::hex << std::setfill('0') << std::setw(8) << word;
+        model_settings_.modelFolderCppAd = (boost::filesystem::path(model_cache_root_) / key.str()).string();
+        std::cerr << "[LeggedInterface] Model-specific AD cache: " << model_settings_.modelFolderCppAd << '\n';
     }
 
 

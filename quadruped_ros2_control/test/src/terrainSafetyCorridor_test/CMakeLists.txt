@@ -18,4 +18,5 @@ add_test(NAME terrain_corridor_geometry_and_pipeline COMMAND terrain_corridor_te
 install(TARGETS terrain_corridor_test DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY launch config DESTINATION share/${PROJECT_NAME})
 install(PROGRAMS plot_corridor_sections.py plot_corridors.py plot_evidence.py analyze_stability.py runtime_probe.py scenario_probe.py run_trial.py DESTINATION lib/${PROJECT_NAME})
+install(PROGRAMS rviz_trial_status.py DESTINATION lib/${PROJECT_NAME})
 ament_package()

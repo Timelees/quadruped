@@ -9,9 +9,9 @@
 namespace ocs2::legged_robot {
 namespace {
 void addPlane(CorridorPolytope& cell, const Eigen::Vector3d& normal, double bound,
-              double trackingMargin) {
+              double trackingMargin, CorridorPlaneSource source = CorridorPlaneSource::FootObstacle) {
     for (auto& plane : cell.halfSpaces) {
-        if ((plane.normal - normal).norm() < 1e-10) {
+        if (plane.source == source && (plane.normal - normal).norm() < 1e-10) {
             plane.geometricOffset = std::min(plane.geometricOffset, bound);
             // Target contact can use zero tracking shrink. Merging that row
             // must not relax an existing non-target obstacle's planning bound.
@@ -19,7 +19,7 @@ void addPlane(CorridorPolytope& cell, const Eigen::Vector3d& normal, double boun
             return;
         }
     }
-    cell.halfSpaces.push_back({normal, bound, bound - trackingMargin});
+    cell.halfSpaces.push_back({normal, bound, bound - trackingMargin, 0.0, source});
 }
 
 std::vector<PolynomialSegment> pieces(const BSpline& spline, double start, double end, int divisions) {
@@ -56,9 +56,9 @@ static TerrainSafetyCorridor buildCorridor(const TerrainInterface& terrain, cons
                                            const CorridorConfig& config, int subdivisionsPerSpan, HullBasis basis,
                                            double start, double end, double touchdownWindow,
                                            TerrainMapTiming map, double touchdownTime) {
-    const double values[] = {config.lateralExtent, config.longitudinalExtent, config.verticalExtent,
+    const double values[] = {config.lateralExtent, config.longitudinalExtent, config.verticalExtent, config.maxHeight,
                              config.footRadius, config.mapMargin, config.heightError, config.terrainRiseRate, config.geometricClearance,
-                             config.trackingMargin, config.numericalMargin, config.contactPhase};
+                             config.trackingMargin, config.numericalMargin, config.horizontalSeparationReserve, config.contactPhase};
     for (double value : values) {
         if (!std::isfinite(value) || value < 0.0) {
             throw std::invalid_argument("Corridor distances must be finite and nonnegative.");
@@ -67,7 +67,7 @@ static TerrainSafetyCorridor buildCorridor(const TerrainInterface& terrain, cons
     if (subdivisionsPerSpan < 1 || config.contactPhase >= 0.5 || config.geometricClearance <= 0.0 ||
         config.lateralExtent <= config.trackingMargin + config.numericalMargin ||
         config.longitudinalExtent <= config.trackingMargin + config.numericalMargin ||
-        config.verticalExtent <= config.trackingMargin + config.numericalMargin ||
+        config.verticalExtent <= config.trackingMargin + config.numericalMargin || config.maxHeight <= config.trackingMargin ||
         reference.getDegree() != 5 || reference.getControlPoints().rows() < 6 ||
         reference.getKnots().size() != reference.getControlPoints().rows() + 6 ||
         reference.getKnots()[5] != 0.0 || reference.getKnots()[reference.getControlPoints().rows()] != 1.0 ||
@@ -130,10 +130,10 @@ static TerrainSafetyCorridor buildCorridor(const TerrainInterface& terrain, cons
         const Eigen::Vector2d padding = Eigen::Vector2d::Constant(dilation);
         // One immutable occupied-prism snapshot per swing. Neighboring cells
         // overlap heavily; repeated interpolation queries dominated online cost.
-        const auto prisms = terrain.getPrisms(queryLo - padding, queryHi + padding);
+        const auto prisms = terrain.getCollisionPrisms(queryLo - padding, queryHi + padding);
         if (prisms.empty()) throw TerrainUnavailable("Empty terrain coverage.");
         for (const auto& prism : prisms) {
-            if (!prism.minXY.allFinite() || !prism.maxXY.allFinite() || !std::isfinite(prism.height) ||
+            if (!prism.minXY.allFinite() || !prism.maxXY.allFinite() || std::isinf(prism.height) ||
                 (prism.minXY.array() > prism.maxXY.array()).any()) {
                 throw TerrainUnavailable("Invalid occupied terrain prism.");
             }
@@ -151,6 +151,13 @@ static TerrainSafetyCorridor buildCorridor(const TerrainInterface& terrain, cons
             corridor.failureReason = "No target support in the landing footprint.";
             return corridor;
         }
+        // The old descending reference must not force a descending ceiling before
+        // the foot has cleared the obstacle. Share the bounded swing-wide upper
+        // envelope; keep every obstacle face and the complete tracking shrink.
+        double swingTop = -std::numeric_limits<double>::infinity();
+        for (const auto& seed : seeds) swingTop = std::max(swingTop, seed.col(2).maxCoeff());
+        swingTop = std::min(swingTop + config.verticalExtent,
+            touchdown.z() + config.footRadius + config.maxHeight);
         for (size_t index = 0; index < segments.size(); ++index) {
             const auto& piece = segments[index];
             CorridorPolytope cell;
@@ -167,8 +174,8 @@ static TerrainSafetyCorridor buildCorridor(const TerrainInterface& terrain, cons
                 const Eigen::VectorXd projection = seed * axis;
                 width[directionIndex] = projection.maxCoeff() - projection.minCoeff() + 2.0 * extent;
                 absProjection[directionIndex] = projection.cwiseAbs().maxCoeff() + extent;
-                addPlane(cell, axis, projection.maxCoeff() + extent, config.trackingMargin);
-                addPlane(cell, -axis, -projection.minCoeff() + extent, config.trackingMargin);
+                addPlane(cell, axis, axis.z() != 0.0 ? swingTop : projection.maxCoeff() + extent, config.trackingMargin, CorridorPlaneSource::SearchBoundary);
+                addPlane(cell, -axis, -projection.minCoeff() + extent, config.trackingMargin, CorridorPlaneSource::SearchBoundary);
             }
             const Eigen::Vector2d& lo = localBoxes[index].first;
             const Eigen::Vector2d& hi = localBoxes[index].second;
@@ -183,8 +190,13 @@ static TerrainSafetyCorridor buildCorridor(const TerrainInterface& terrain, cons
                 // hull. Choose the largest gap, never an individually safe vertex.
                 Eigen::Vector3d normal = -Eigen::Vector3d::UnitZ();
                 double bound = -(prism.height + dilation + corridor.mapHeightMargin) - config.geometricClearance;
-                double bestGap = config.trackingMargin + config.numericalMargin;
-                for (int axis = 0; axis < 2; ++axis) {
+                double bestGap = config.trackingMargin + config.numericalMargin + config.horizontalSeparationReserve;
+                // Prefer separation above a known tile when the complete hull
+                // clears it. Distant floor tiles must not create lateral walls
+                // for the execution filter in otherwise free air.
+                const bool clearsVertically = std::isfinite(prism.height) &&
+                    bound + seedLo.z() >= config.trackingMargin + config.numericalMargin;
+                for (int axis = 0; !clearsVertically && axis < 2; ++axis) {
                     for (double sign : {-1.0, 1.0}) {
                         const Eigen::Vector3d candidate = sign * Eigen::Vector3d::Unit(axis);
                         const double face = sign > 0.0 ? inflatedLo[axis] : -inflatedHi[axis];
@@ -196,6 +208,11 @@ static TerrainSafetyCorridor buildCorridor(const TerrainInterface& terrain, cons
                             bound = candidateBound;
                         }
                     }
+                }
+                if (std::isnan(prism.height) && normal.z() < -0.5) {
+                    corridor.hasUnknownTerrain = true;
+                    corridor.failureReason = "Swing tube intersects unobserved terrain column.";
+                    continue;
                 }
                 if (normal.z() < -0.5 && isTarget(prism)) {
                     // Only the approach builder passes a contact window. Retain
@@ -226,15 +243,17 @@ static TerrainSafetyCorridor buildCorridor(const TerrainInterface& terrain, cons
             }
             if (bottom >= top) {
                 corridor.failureReason = "Empty planning cell at phase " + std::to_string(cell.start);
+                corridor.cells.clear();
                 return corridor;
             }
             corridor.cells.push_back(std::move(cell));
         }
     } catch (const TerrainUnavailable& e) {
         corridor.failureReason = e.what();
+        corridor.cells.clear();
         return corridor;
     }
-    corridor.valid = !corridor.cells.empty();
+    corridor.valid = !corridor.cells.empty() && !corridor.hasUnknownTerrain;
     return corridor;
 }
 
@@ -285,8 +304,9 @@ void buildLandingCorridor(TerrainSafetyCorridor& corridor, const TerrainInterfac
     corridor.approachCells = std::move(approach.cells);
 }
 
-CorridorLinearConstraints corridorControlPointConstraints(const TerrainSafetyCorridor& corridor) {
-    if (!corridor.valid || corridor.cells.empty()) {
+CorridorLinearConstraints corridorControlPointConstraints(const TerrainSafetyCorridor& corridor,
+                                                         bool allowIncompleteCoverage) {
+    if ((!corridor.valid && !(allowIncompleteCoverage && corridor.hasUnknownTerrain)) || corridor.cells.empty()) {
         throw std::invalid_argument("Cannot export an invalid corridor.");
     }
     const int n = corridor.cells.front().hullMapping.cols();

@@ -36,6 +36,62 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <ocs2_oc/synchronized_module/ReferenceManager.h>
 #include <ocs2_oc/test/testProblemsGeneration.h>
 
+TEST(test_inequalities, linesearch_rejects_cost_decrease_into_wall) {
+  ocs2::FilterLinesearch filter;
+  filter.g_max = .01; filter.g_min = 1e-6; filter.gamma_c = 1e-6; filter.armijoFactor = 1e-4;
+  ocs2::PerformanceIndex baseline, candidate;
+  baseline.merit = 100.; candidate.merit = 0.; candidate.inequalityConstraintsSSE = 1.;
+  EXPECT_FALSE(filter.acceptStep(baseline,candidate,-1.).first);
+}
+
+// A cost-only rollout wants to leave x<=0.25. Both state and reduced-input
+// inequalities must reach HPIPM, rather than merely appearing in metrics.
+TEST(test_inequalities, state_and_input_with_projected_equalities) {
+  using namespace ocs2;
+  for (bool project : {true, false}) {
+    OptimalControlProblem problem;
+    auto dynamics = VectorFunctionLinearApproximation::Zero(1, 1, 2);
+    dynamics.dfdu.setOnes();
+    problem.dynamicsPtr = getOcs2Dynamics(dynamics);
+    auto cost = ScalarFunctionQuadraticApproximation::Zero(1, 2);
+    cost.dfdxx(0,0) = 10.;
+    cost.dfduu.setIdentity(); cost.dfduu *= .01;
+    problem.costPtr->add("tracking", getOcs2Cost(cost));
+    problem.finalCostPtr->add("terminal", getOcs2StateCost(cost));
+    auto equality = VectorFunctionLinearApproximation::Zero(1, 1, 2);
+    equality.dfdu << 1., -1.;
+    problem.equalityConstraintPtr->add("same_inputs", getOcs2Constraints(equality));
+    auto stateBound = VectorFunctionLinearApproximation::Zero(1, 1, 0);
+    stateBound.f[0] = .25; stateBound.dfdx(0,0) = -1.;
+    problem.stateInequalityConstraintPtr->add("wall", getOcs2StateOnlyConstraints(stateBound));
+    problem.finalInequalityConstraintPtr->add("wall", getOcs2StateOnlyConstraints(stateBound));
+    auto inputBound = VectorFunctionLinearApproximation::Zero(2, 1, 2);
+    inputBound.f << .3, .3;
+    inputBound.dfdu << -1., 0., 1., 0.;
+    problem.inequalityConstraintPtr->add("input_bounds", getOcs2Constraints(inputBound));
+    auto manager = std::make_shared<ReferenceManager>(TargetTrajectories(
+        {0.}, {vector_t::Constant(1, 2.)}, {vector_t::Zero(2)}));
+    problem.targetTrajectoriesPtr = &manager->getTargetTrajectories();
+    DefaultInitializer initializer(2);
+    sqp::Settings settings;
+    settings.dt = .05; settings.sqpIteration = 10; settings.nThreads = 1;
+    settings.projectStateInputEqualityConstraints = project;
+    settings.printSolverStatistics = false;
+    settings.enableLogging = false;
+    SqpSolver solver(settings, problem, initializer);
+    solver.setReferenceManager(manager);
+    solver.run(0., vector_t::Zero(1), 1.);
+    const auto solution = solver.primalSolution(1.);
+    ASSERT_GT(solution.stateTrajectory_.back()[0], .24);
+    for (const auto& x : solution.stateTrajectory_) EXPECT_LE(x[0], .25 + 1e-6);
+    for (const auto& u : solution.inputTrajectory_) {
+      EXPECT_NEAR(u[0], u[1], 1e-6);
+      EXPECT_LE(std::abs(u[0]), .3 + 1e-6);
+    }
+    EXPECT_THROW(solver.run(0., vector_t::Ones(1), 1.), std::runtime_error);
+  }
+}
+
 namespace ocs2 {
 namespace {
 

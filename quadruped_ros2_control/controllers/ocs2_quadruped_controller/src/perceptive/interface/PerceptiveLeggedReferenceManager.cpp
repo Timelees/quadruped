@@ -87,7 +87,57 @@ namespace ocs2::legged_robot
     
     
     
-    namespace { constexpr double ikTolerance = 1e-3; constexpr int maxIterations = 32; }
+    namespace {
+        constexpr double ikTolerance = 1e-3;
+        // Clearance cuts use 1 mm differences and a 0.1 mm acceptance test.
+        // Their geometry needs a converged pose, independently of the 1 mm
+        // resolution used to search a vertical reachability section.
+        constexpr double ikPositionTolerance = 1e-6;
+        constexpr double ikJointStepTolerance = 1e-8;
+        constexpr int maxIterations = 32;
+        double trackingReserve(size_t leg, const vector_t& state, const CentroidalModelInfo& info,
+                               const EndEffectorKinematics<scalar_t>& feet,
+                               const EndEffectorKinematics<scalar_t>& knees, double radius) {
+            const int first=state.size()-info.actuatedDofNum+3*leg;
+            const auto foot=feet.getPositionLinearApproximation(state)[leg];
+            const auto knee=knees.getPositionLinearApproximation(state)[leg];
+            return lowerLegTrackingMargin(foot.dfdx.block<3,3>(0,first),
+                                          knee.dfdx.block<3,3>(0,first),radius);
+        }
+        double legTerrainClearance(std::vector<TerrainPrism> prisms,const vector3_t& foot,
+                                   const vector3_t& knee,double contactHeight,double ground,
+                                   const SwingTrajectoryQpConfig& config, double trackingReserve) {
+            // The observed-only planning query can contain no finite columns.
+            // Its coverage flag is propagated separately; there is then no
+            // known obstacle distance to constrain, and no geometric certificate.
+            if (prisms.empty()) return std::numeric_limits<double>::infinity();
+            for (auto& prism:prisms) if (std::isfinite(prism.height)) {
+                // Carry the existing foot tracking tube through leg IK. A box
+                // dilation encloses that local calf translation ball. Legal
+                // support uses the existing contact transition, not a free-air
+                // error ball centred on an intentionally touching foot.
+                if (prism.height>ground+.005) {
+                    prism.minXY.array()-=trackingReserve;
+                    prism.maxXY.array()+=trackingReserve;
+                    prism.height+=trackingReserve;
+                }
+                if (prism.height<=ground+.005 && std::abs(contactHeight-ground)<=.005) {
+                    // Ground contact is legal. Reserve the existing 1 mm IK
+                    // residual on the supporting surface only; raised obstacles
+                    // keep the full calf enclosure and clearance margin. A foot
+                    // below the local surface is penetration, not support.
+                    prism.height=std::min(prism.height,foot.z()-config.shinRadius-ikTolerance);
+                    continue;
+                }
+                // Release only the local support surface at contact. A taller
+                // obstacle beside a grounded foot retains the calf margin.
+                prism.height+=config.shinClearanceMargin*
+                    std::clamp((std::max(contactHeight,prism.height)-ground)/0.04,0.0,1.0);
+            }
+            return std::min(capsuleTerrainClearance(prisms,foot,knee,config.shinRadius),
+                            capsuleTerrainClearance(prisms,knee,knee,config.kneeRadius));
+        }
+    }
     PerceptiveLeggedReferenceManager::PerceptiveLeggedReferenceManager(CentroidalModelInfo info,
                                                                        std::shared_ptr<GaitSchedule> gaitSchedulePtr,
                                                                        std::shared_ptr<SwingTrajectoryPlanner> swingTrajectoryPtr,
@@ -171,27 +221,18 @@ namespace ocs2::legged_robot
             // Base Orientation 根据地形调整基座姿态和高度
             scalar_t step = 0.3;
             grid_map::Vector3 normalVector;
-
-            // 做差分取梯度时也可能越界（靠近边缘），这里用中心点退化处理。
             auto safeAtPosition = [&](const grid_map::Position& p) -> scalar_t {
-                if (!map.isInside(p))
-                {
-                    return map.atPosition("smooth_planar", pos2d);
-                }
+                if (!map.isInside(p)) return map.atPosition("smooth_planar", pos2d);
                 return map.atPosition("smooth_planar", p);
             };
-            
-            // 计算高度梯度，normalVector为当前基座位置所处地形的向上法向量，用于后续调整基座的俯仰角
             normalVector(0) = (safeAtPosition(pos2d + grid_map::Position(-step, 0)) -
-                               safeAtPosition(pos2d + grid_map::Position(step, 0))) /
-                              (2 * step);
+                               safeAtPosition(pos2d + grid_map::Position(step, 0))) / (2 * step);
             normalVector(1) = (safeAtPosition(pos2d + grid_map::Position(0, -step)) -
-                               safeAtPosition(pos2d + grid_map::Position(0, step))) /
-                              (2 * step);
+                               safeAtPosition(pos2d + grid_map::Position(0, step))) / (2 * step);
             normalVector(2) = 1;
             normalVector.normalize();
             matrix3_t R;
-            scalar_t yaw = centroidal_model::getBasePose(state, info_)(3);  // 偏航角
+            scalar_t yaw = centroidal_model::getBasePose(state, info_)(3);
             R << cos(yaw), -sin(yaw), 0, // clang-format off
              sin(yaw), cos(yaw), 0,
              0, 0, 1;  // clang-format on
@@ -225,7 +266,55 @@ namespace ocs2::legged_robot
                     if (initTime >= swing.start && initTime < swing.end)
                         acceptedTouchdowns[leg] = swing.reference.getPosition(swing.end);
         }
-        convexRegionSelectorPtr_->update(modeSchedule, initTime, initState, targetTrajectories, &acceptedTouchdowns);
+        ConvexRegionSelector::FootholdFilter footholdFilter;
+        const auto snapshot=swingTrajectoryPtr_->certificationTerrain();
+        const auto collision=swingTrajectoryPtr_->getConfig().terrainQpConfig;
+        if (collision.enableShinSweepConstraint && kneeKinematicsPtr_ && snapshot && snapshot->terrain) {
+            footholdFilter=[this,initTime,initState,targetTrajectories,snapshot,collision,
+                            centers=feet_array_t<vector3_t>{},
+                            cached=feet_array_t<std::vector<TerrainPrism>>{}]
+                (size_t leg,double start,double end,const vector3_t& position) mutable {
+                const auto middleState=swingNominalState(.5*(start+end),initTime,initState,targetTrajectories);
+                const auto nominalFoot=endEffectorKinematicsPtr_->getPosition(middleState)[leg];
+                // Check reach before the obstacle-free fast path. Otherwise a
+                // distant polygon vertex escapes collision screening by being
+                // far from every obstacle and becomes an unreachable touchdown.
+                if ((position-nominalFoot).head<2>().norm()>.30) return false;
+                const auto& terrain=*snapshot->terrain;
+                if (cached[leg].empty() || (position-centers[leg]).head<2>().cwiseAbs().maxCoeff()>.10) {
+                    centers[leg]=position;
+                    const Eigen::Vector2d reach=Eigen::Vector2d::Constant(.34);
+                    try { cached[leg]=terrain.getCollisionPrisms(position.head<2>()-reach,position.head<2>()+reach); }
+                    catch (const TerrainUnavailable&) { return true; }
+                    // This is an observed-obstacle foothold screen. Unknown
+                    // regions still fail the independent swing certificate.
+                    auto& prisms=cached[leg];
+                    prisms.erase(std::remove_if(prisms.begin(),prisms.end(),
+                        [](const auto& p){return !std::isfinite(p.height);}),prisms.end());
+                }
+                const auto& prisms=cached[leg];
+                if (std::none_of(prisms.begin(),prisms.end(),[&](const auto& p) {
+                    return p.height>position.z()+collision.groundClearance;
+                })) return true;
+                for (double phase:{0.0,.5,1.0}) {
+                    auto state=swingNominalState(start+phase*(end-start),initTime,initState,targetTrajectories);
+                    auto desired=position;
+                    desired.z()+=swingTrajectoryPtr_->getConfig().footRadius;
+                    if (!solveSwingIk(leg,desired,state)) return false;
+                    const double reserve=trackingReserve(leg,state,info_,*endEffectorKinematicsPtr_,
+                        *kneeKinematicsPtr_,collision.trackingMargin);
+                    if (!std::isfinite(reserve)) return false;
+                    const double clearance=legTerrainClearance(prisms,endEffectorKinematicsPtr_->getPosition(state)[leg],
+                        kneeKinematicsPtr_->getPosition(state)[leg],position.z(),position.z(),collision,reserve);
+                    if (clearance<-1e-4) {
+                        return false;
+                    }
+                }
+                return true;
+            };
+        }
+        convexRegionSelectorPtr_->update(modeSchedule, initTime, initState, targetTrajectories,
+                                        &acceptedTouchdowns,footholdFilter);
 
         // Swing trajectory
         updateSwingTrajectoryPlanner(initTime, initState, modeSchedule, targetTrajectories);
@@ -264,6 +353,45 @@ namespace ocs2::legged_robot
 
         if (swingTrajectoryPtr_->isTerrainPlanningEnabled())
         {
+            const auto snapshot=swingTrajectoryPtr_->certificationTerrain();
+            const auto collision=swingTrajectoryPtr_->getConfig().terrainQpConfig;
+            if (collision.enableShinSweepConstraint && kneeKinematicsPtr_ && snapshot && snapshot->terrain) {
+                swingTrajectoryPtr_->setLegClearance(
+                    [this, targets, initState, initTime, snapshot, collision,
+                     seeds=feet_array_t<vector_t>{}]
+                    (size_t leg, double time, const Eigen::Vector3d& position) mutable -> LegClearanceResult {
+                        auto state=swingNominalState(time,initTime,initState,targets);
+                        const int first=state.size()-info_.actuatedDofNum+3*leg;
+                        if (seeds[leg].size()==state.size())
+                            state.segment<3>(first)=seeds[leg].segment<3>(first);
+                        Eigen::Vector3d desired=position;
+                        desired.z()+=swingTrajectoryPtr_->getConfig().footRadius;
+                        if (!solveSwingIk(leg,desired,state)) return -std::numeric_limits<double>::infinity();
+                        seeds[leg]=state;
+                        const double reserve=trackingReserve(leg,state,info_,*endEffectorKinematicsPtr_,
+                            *kneeKinematicsPtr_,collision.trackingMargin);
+                        if (!std::isfinite(reserve)) return -std::numeric_limits<double>::infinity();
+                        const auto knee=kneeKinematicsPtr_->getPosition(state)[leg];
+                        const auto foot=endEffectorKinematicsPtr_->getPosition(state)[leg];
+                        const Eigen::Vector2d pad=Eigen::Vector2d::Constant(
+                            std::max(collision.shinRadius,collision.kneeRadius)+reserve);
+                        const auto terrain=snapshot->terrain;
+                        auto prisms=terrain->getCollisionPrisms(foot.head<2>().cwiseMin(knee.head<2>())-pad,
+                                                            foot.head<2>().cwiseMax(knee.head<2>())+pad);
+                        bool observed=true;
+                        prisms.erase(std::remove_if(prisms.begin(),prisms.end(),[&](const auto& prism) {
+                            if (std::isfinite(prism.height)) return false;
+                            if (segmentTerrainProximity(prism,foot,knee).distance<=collision.shinRadius+reserve ||
+                                segmentTerrainProximity(prism,knee,knee).distance<=collision.kneeRadius+reserve)
+                                observed=false;
+                            return true;
+                        }),prisms.end());
+                        double ground=-std::numeric_limits<double>::infinity();
+                        try { ground=terrain->getHeight(position.x(),position.y()); }
+                        catch (const TerrainUnavailable&) { observed=false; }
+                        return {legTerrainClearance(std::move(prisms),foot,knee,position.z(),ground,collision,reserve),observed};
+                    });
+            }
             // Workspace logging for diagnostics
             static int workspaceLogCounter = 0;
             const bool shouldLog = (workspaceLogCounter++ % 10 == 0);  // Log every 10th call
@@ -310,6 +438,7 @@ namespace ocs2::legged_robot
                                            liftOff3d, touchDown3d, initTime, targets.timeTrajectory.back(),
                                            footPosition, footVelocity, footAcceleration);
             swingTrajectoryPtr_->setWorkspace({});
+            swingTrajectoryPtr_->setLegClearance({});
         }
         else
         {
@@ -328,8 +457,11 @@ namespace ocs2::legged_robot
         // Start the workspace at the measured body pose and approach the target
         // over the prediction horizon instead of jumping to its commanded height.
         const double progress = std::clamp((time - initTime) / (targets.timeTrajectory.back() - initTime), 0.0, 1.0);
-        state.segment<6>(6) += (1.0 - progress) *
-            (initState.segment<6>(6) - targets.getDesiredState(initTime).segment<6>(6));
+        const vector_t initialTarget=targets.getDesiredState(initTime);
+        Eigen::Matrix<scalar_t,6,1> poseError=initState.segment<6>(6)-initialTarget.segment<6>(6);
+        for (int axis=3;axis<6;++axis)
+            poseError[axis]=std::remainder(poseError[axis],2.0*M_PI);
+        state.segment<6>(6)+=(1.0-progress)*poseError;
         return state;
     }
 
@@ -341,22 +473,22 @@ namespace ocs2::legged_robot
         for (int iteration = 0; iteration < maxIterations; ++iteration) {
             const auto approximation = endEffectorKinematicsPtr_->getPositionLinearApproximation(state)[leg];
             const vector3_t error = desired - approximation.f;
-            if (error.norm() < ikTolerance) { return true; }
+            if (error.norm() < ikPositionTolerance) { return true; }
             const matrix3_t jacobian = approximation.dfdx.block<3, 3>(0, firstJoint);
             const vector3_t delta = jacobian.colPivHouseholderQr().solve(error);
             const vector3_t joints = state.segment<3>(firstJoint);
             double step = 1.0;
-            while (step * delta.norm() > ikTolerance) {
+            while (step * delta.norm() > ikJointStepTolerance) {
                 state.segment<3>(firstJoint) = (joints + step * delta).cwiseMax(lower).cwiseMin(upper);
                 if ((desired - endEffectorKinematicsPtr_->getPosition(state)[leg]).squaredNorm() < error.squaredNorm()) { break; }
                 step *= 0.5;
             }
-            if (step * delta.norm() <= ikTolerance) {
+            if (step * delta.norm() <= ikJointStepTolerance) {
                 state.segment<3>(firstJoint) = joints;
                 break;
             }
         }
-        return (desired - endEffectorKinematicsPtr_->getPosition(state)[leg]).norm() < ikTolerance;
+        return (desired - endEffectorKinematicsPtr_->getPosition(state)[leg]).norm() < ikPositionTolerance;
     }
 
     // Vertical section of the IK branch reached from the nominal leg posture.
@@ -392,12 +524,14 @@ namespace ocs2::legged_robot
                                      " xy=" + std::to_string(xy.x()) + "," + std::to_string(xy.y()) +
                                      " residual=" + std::to_string((seedPosition.head<2>() - xy).norm()));
         }
+        // This section represents joint reach only. Collision-free heights
+        // need not be one connected interval; folding them into bisection can
+        // select a high branch and force an unnecessary lift even on flat
+        // terrain. The trajectory QP now adds capsule-clearance cuts directly.
         auto reachable = [&](double height, vector_t& state) {
-            const vector3_t desired(xy.x(), xy.y(), height + radius);
-            return solveSwingIk(leg, desired, state);
+            return solveSwingIk(leg,vector3_t(xy.x(),xy.y(),height+radius),state);
         };
         const double seed = seedPosition.z() - radius;
-        // A leg cannot reach farther vertically than its full displacement from the body.
         const double span = 2.0 * (nominalPosition -
             centroidal_model::getBasePose(nominalState, info_).head<3>()).norm();
         Eigen::Vector2d bounds;
@@ -405,13 +539,13 @@ namespace ocs2::legged_robot
             double inside = seed;
             double outside = seed + (side == 0 ? -span : span);
             vector_t insideState = seedState;
-            // Resolve the boundary to the IK residual tolerance. Eight bisections
-            // left millimetres of artificial workspace loss at ground contact.
+            // guardrail: branch-local IK/collision section, not a continuous
+            // body certificate. Independently recheck the solved trajectory.
             while (std::abs(outside - inside) > ikTolerance) {
                 const double midpoint = 0.5 * (inside + outside);
                 vector_t candidate = insideState;
-                if (reachable(midpoint, candidate)) { inside = midpoint; insideState = std::move(candidate); }
-                else { outside = midpoint; }
+                if (reachable(midpoint,candidate)) { inside=midpoint; insideState=std::move(candidate); }
+                else { outside=midpoint; }
             }
             bounds[side] = inside;
         }

@@ -5,6 +5,8 @@
 #pragma once
 
 #include <memory>
+#include <limits>
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -56,9 +58,11 @@ namespace ocs2::legged_robot
                              const EndEffectorKinematics<scalar_t>& endEffectorKinematics,
                              size_t numVertices);
 
+        using FootholdFilter=std::function<bool(size_t,scalar_t,scalar_t,const vector3_t&)>;
         void update(const ModeSchedule& modeSchedule, scalar_t initTime, const vector_t& initState,
                     TargetTrajectories& targetTrajectories,
-                    const feet_array_t<vector3_t>* acceptedTouchdowns = nullptr);
+                    const feet_array_t<vector3_t>* acceptedTouchdowns = nullptr,
+                    const FootholdFilter& footholdFilter = {});
 
         convex_plane_decomposition::PlanarTerrainProjection getProjection(size_t leg, scalar_t time) const;
 
@@ -76,10 +80,12 @@ namespace ocs2::legged_robot
         std::shared_ptr<convex_plane_decomposition::PlanarTerrain> getPlanarTerrainPtr() { return planarTerrainPtr_; }
 
         feet_array_t<scalar_t> getInitStandFinalTimes() { return initStandFinalTime_; }
+        scalar_t firstUnavailableFootholdTime() const { return firstUnavailableFootholdTime_; }
 
         feet_array_t<std::vector<bool>> extractContactFlags(const std::vector<size_t>& phaseIDsStock) const;
 
     private:
+        scalar_t firstUnavailableFootholdTime_ = std::numeric_limits<scalar_t>::infinity();
         class FootholdScorer
         {
         public:
@@ -117,7 +123,8 @@ namespace ocs2::legged_robot
 
         std::vector<convex_plane_decomposition::CgalPoint2d> sampleFootholdCandidates(
             const convex_plane_decomposition::CgalPolygon2d& convexPolygon,
-            const convex_plane_decomposition::CgalPoint2d& projectedPointInTerrain) const;
+            const convex_plane_decomposition::CgalPoint2d& projectedPointInTerrain,
+            bool localCollisionAlternatives = false) const;
 
         convex_plane_decomposition::CgalPoint2d selectBestFootholdCandidate(
             size_t leg, scalar_t standMiddleTime, const convex_plane_decomposition::PlanarRegion& region,

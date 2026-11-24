@@ -36,7 +36,7 @@ def main():
     revision=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ws/'src',text=True).strip()
     (out/'manifest.json').write_text(json.dumps(dict(git_head=revision,working_tree_modified=True,
         sources=records,binaries=binary,data=raw,figures=figures,cpu=cpu,platform=platform.platform(),python=sys.version,
-        evidence='One Gazebo pilot plus local conditional production replay; not 6400 physical trials',
+        evidence='One Gazebo pilot plus local conditional production replay; not 5600 physical trials',
         source_world_preserved=True,offline_workspace_gate=False,offline_wbc_gate=False),indent=2,ensure_ascii=False)+'\n')
     (out/'tracked_changes.patch').write_bytes(subprocess.check_output(['git','diff','--binary'],cwd=ws/'src'))
     print('Provenance:',out)

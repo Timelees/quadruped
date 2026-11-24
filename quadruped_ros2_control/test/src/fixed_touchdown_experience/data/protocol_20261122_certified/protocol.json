@@ -1,0 +1,11 @@
+{
+  "parent_batch": "protocol_20261122",
+  "change": "Complete-curve collision commit gate in controller and both replay entry points",
+  "user_authorized_rebuild": true,
+  "seed": 20261121,
+  "cells": 56,
+  "trials_per_cell": 100,
+  "config_sha256": "4b23449161861fdef6137900dc4003fe2a14a4a34ea6415fe448ca2e89b9a545",
+  "timing_data": "Frozen previous-binary Gazebo cohort; not pooled with new runs",
+  "best_segment": "Two adjacent remaining-time bins maximizing equally weighted mean over 10,12,14,16 cm; exploratory"
+}

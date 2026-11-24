@@ -4,6 +4,8 @@
 #include <cmath>
 #include <limits>
 #include <sstream>
+#include <fstream>
+#include <cstdlib>
 #include <stdexcept>
 #include <qpOASES.hpp>
 
@@ -101,23 +103,43 @@ bool refineCandidate(BSpline& candidate, const BSpline& old, const TerrainSafety
     constexpr double solverTolerance=1e-9;
     std::vector<Eigen::RowVectorXd> rows;
     std::vector<double> lower, upper;
+    std::vector<std::string> rowKinds;
+    std::string rowKind="corridor";
+    std::string rowContext;
     bool fixedRowsFeasible = true;
+    std::string fixedRowFailure;
     auto add = [&](Eigen::RowVectorXd row, double lo, double hi) {
         // Endpoint corrections are exactly zero. As in the terrain QP, solve
         // only for free controls and check every constant row before omitting it.
         Eigen::RowVectorXd freeRow = row.segment(3,freeVariables);
         if (freeRow.isZero(0.0)) {
+            if ((lo > 1e-6 || hi < -1e-6) && fixedRowFailure.empty()) {
+                std::ostringstream detail;
+                detail << "candidate fixed-state constraint violated: " << rowKind
+                       << rowContext
+                       << " correction_interval=[" << lo << ',' << hi << ']';
+                fixedRowFailure = detail.str();
+            }
             fixedRowsFeasible = fixedRowsFeasible && lo<=1e-6 && hi>=-1e-6;
             return;
         }
-        rows.push_back(std::move(freeRow)); lower.push_back(lo); upper.push_back(hi);
+        rows.push_back(std::move(freeRow)); lower.push_back(lo); upper.push_back(hi);rowKinds.push_back(rowKind);
     };
     const auto constraints = corridorControlPointConstraints(corridor);
     Eigen::VectorXd q(3*n); q << controls.col(0), controls.col(1), controls.col(2);
     const Eigen::VectorXd slack = constraints.b - constraints.A * q;
-    for (int i = 0; i < constraints.A.rows(); ++i)
-        add(constraints.A.row(i).tail(n), -qpOASES::INFTY, slack[i]);
+    int corridorRow = 0;
+    for (const auto& cell : corridor.cells) for (const auto& plane : cell.halfSpaces) {
+        std::ostringstream detail;
+        detail << " phase=[" << cell.start << ',' << cell.end << "] normal=["
+               << plane.normal.transpose() << ']';
+        rowContext = detail.str();
+        for (int vertex = 0; vertex < 6; ++vertex, ++corridorRow)
+            add(constraints.A.row(corridorRow).tail(n), -qpOASES::INFTY, slack[corridorRow]);
+    }
+    rowContext.clear();
     if (workspace) {
+        rowKind="workspace";
         // Use the same sampled IK sections as the planner's post-solve check.
         // XY is fixed, so each section is a linear bound on the Z correction.
         const Eigen::VectorXd times=Eigen::VectorXd::LinSpaced(21,segments.front().start,segments.back().end);
@@ -132,33 +154,55 @@ bool refineCandidate(BSpline& candidate, const BSpline& old, const TerrainSafety
             add(basis.row(i),bounds[0]-point.z(),bounds[1]-point.z());
         }
     }
+    const double activation=segments.front().start;
+    const double delta=std::min(config.correctionDuration,segments.back().end-activation);
+    Eigen::Matrix<double,6,3> hermite=Eigen::Matrix<double,6,3>::Zero();
+    hermite(0,0)=hermite(1,0)=hermite(2,0)=config.positionUncertainty;
+    hermite(1,1)=delta/5*config.velocityUncertainty;
+    hermite(2,1)=2*delta/5*config.velocityUncertainty;
+    hermite(2,2)=delta*delta/20*config.disturbanceBound;
     Eigen::MatrixXd previousVelocity, previousAcceleration;
-    for (const auto& segment : segments) {
+    for (const auto& whole : segments) {
+      const auto halves=whole.bisect();
+      for (const auto& segment : {halves.first,halves.second}) {
         Eigen::MatrixXd derivative = segment.bezierMap;
+        Eigen::MatrixXd family=Eigen::MatrixXd::Zero(6,3);
+        if (segment.start<activation+delta-1e-12) {
+            PolynomialSegment local{activation,activation+delta,Eigen::Matrix<double,6,6>::Identity()};
+            family=restrictSegment(local,segment.start,segment.end).bezierMap*hermite;
+        }
         Eigen::MatrixXd velocity, acceleration;
         for (int order = 1; order <= 3; ++order) {
             derivative = ((6-order) / (segment.end-segment.start) *
                 (derivative.bottomRows(derivative.rows()-1)-derivative.topRows(derivative.rows()-1))).eval();
             const double limit = order == 1 ? config.maxVelocity : order == 2 ? config.maxAcceleration : config.maxJerk;
+            rowKind="derivative"+std::to_string(order);
+            family=((6-order)/(segment.end-segment.start)*
+                (family.bottomRows(family.rows()-1)-family.topRows(family.rows()-1))).eval();
             for (int i = 0; i < derivative.rows(); ++i) {
                 const double value = derivative.row(i).dot(controls.col(2));
                 // Scale rows before qpOASES: short spans make jerk coefficients large.
                 const double scale = std::max(1.0, derivative.row(i).norm());
                 // Keep solver feasibility tolerance inside the physical bound.
                 // Validation below still checks the original derivative limit.
-                add(derivative.row(i)/scale, (-limit-value)/scale+solverTolerance,
-                    (limit-value)/scale-solverTolerance);
+                // Same affine uncertainty support as instantiate(). An optimum
+                // on a derivative limit otherwise always fails activation.
+                const double usable=limit-family.row(i).cwiseAbs().sum();
+                add(derivative.row(i)/scale, (-usable-value)/scale+solverTolerance,
+                    (usable-value)/scale-solverTolerance);
             }
             if (order == 1) velocity = derivative;
             if (order == 2) acceleration = derivative;
         }
-        if (previousVelocity.size()) {
+        if (previousVelocity.size() && segment.start==whole.start) {
+            rowKind="continuity";
             Eigen::RowVectorXd row = previousVelocity.bottomRows(1)-velocity.topRows(1);
             add(row / std::max(1.0, row.norm()), 0.0, 0.0);
             row = previousAcceleration.bottomRows(1)-acceleration.topRows(1);
             add(row / std::max(1.0, row.norm()), 0.0, 0.0);
         }
         previousVelocity = velocity; previousAcceleration = acceleration;
+      }
     }
     // Terminal inequalities in physical time. X/Y are fixed in this QP and
     // checked with the other endpoint invariants after solution.
@@ -167,13 +211,14 @@ bool refineCandidate(BSpline& candidate, const BSpline& old, const TerrainSafety
     const Eigen::RowVectorXd vEnd = 5.0 / (end - segments.back().start) *
         (pEnd - segments.back().bezierMap.row(4));
     const double targetZ = old.getPosition(end).z();
+    rowKind="terminal";
     add(pEnd, targetZ - config.landingPositionWindow - pEnd.dot(controls.col(2)),
               targetZ + config.landingPositionWindow - pEnd.dot(controls.col(2)));
     add(vEnd, -config.landingMaxDownSpeed - vEnd.dot(controls.col(2)),
                config.landingMaxUpSpeed - vEnd.dot(controls.col(2)));
     using Matrix = Eigen::Matrix<qpOASES::real_t, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
     using Vector = Eigen::Matrix<qpOASES::real_t, Eigen::Dynamic, 1>;
-    if (!fixedRowsFeasible) { failure="candidate fixed-state constraint violated"; return false; }
+    if (!fixedRowsFeasible) { failure=fixedRowFailure; return false; }
     if (freeVariables==0) return true;
     Matrix H = (config.nominalTrackingWeight + config.previousTrackingWeight) *
         Matrix::Identity(freeVariables,freeVariables);
@@ -215,6 +260,18 @@ bool refineCandidate(BSpline& candidate, const BSpline& old, const TerrainSafety
     options.enableEqualities=qpOASES::BT_TRUE; problem.setOptions(options);
     qpOASES::int_t budget=200;
     const auto status=problem.init(H.data(),g.data(),A.data(),variableLower.data(),variableUpper.data(),lb.data(),ub.data(),budget);
+    if (const char* directory=std::getenv("SWING_REPLAN_QP_DIAGNOSTICS")) {
+        static size_t diagnostic=0;
+        std::ofstream f(std::string(directory)+"/qp_"+std::to_string(diagnostic++)+".csv");
+        f.precision(17);
+        f<<freeVariables<<','<<activation<<','<<segments.back().end<<','<<status<<'\n';
+        for (int i=0;i<freeVariables;++i) f<<variableLower[i]<<','<<variableUpper[i]<<'\n';
+        for (int i=0;i<A.rows();++i) {
+            f<<rowKinds[i]<<','<<lb[i]<<','<<ub[i];
+            for(int j=0;j<A.cols();++j) f<<','<<A(i,j);
+            f<<'\n';
+        }
+    }
     Vector solution=Vector::Zero(freeVariables);
     if (status!=qpOASES::SUCCESSFUL_RETURN) {
         failure = std::string("candidate QP failed: ") + qpOASES::MessageHandling::getErrorCodeMessage(status) +
@@ -280,6 +337,47 @@ void SwingOnlineReplanner::correctionControlPoints(double delta, const Eigen::Ve
                 Eigen::Vector3d::Zero(), Eigen::Vector3d::Zero(), Eigen::Vector3d::Zero()};
 }
 
+TerrainSafetyCorridor SwingOnlineReplanner::buildStateMatchedCorridor(const TerrainInterface& terrain,
+        const BSpline& old, const CorridorConfig& geometry, int subdivisions, TerrainMapTiming map,
+        double swingStart, double activation, double end, const Eigen::Vector3d& position,
+        const Eigen::Vector3d& velocity, const Eigen::Vector3d& acceleration) const {
+    TerrainSafetyCorridor invalid;
+    invalid.failureReason = "invalid state-matched corridor interval";
+    const double duration = end - swingStart;
+    if (!(duration > 0.0) || !std::isfinite(activation) || activation < old.getKnots()[0] ||
+        end-activation < config_.minRemainingTime || !position.allFinite() ||
+        !velocity.allFinite() || !acceleration.allFinite()) return invalid;
+    const double lower = std::max((activation-swingStart)/duration, geometry.contactPhase);
+    const double upper = 1.0-geometry.contactPhase;
+    if (lower >= upper) return invalid;
+    const double delta = std::min(config_.correctionDuration, end-activation);
+    std::vector<Eigen::Vector3d> points;
+    correctionControlPoints(delta, position-old.getPosition(activation), velocity-old.getVelocity(activation),
+                            acceleration-old.getAcceleration(activation), points);
+    Eigen::Matrix<double,6,3> correction;
+    for (int i=0; i<6; ++i) correction.row(i)=points[i].transpose();
+    // Face selection must also respect the margin fraction retained by admit().
+    // Inflate only the XY displacement used to choose faces; the actual
+    // candidate still matches the unscaled measured state exactly.
+    correction.leftCols<2>() /= config_.maxMarginFraction;
+    auto seed = correctedReference(old, activation, end, correction, delta, {}, swingStart);
+    seed.setKnots(((seed.getKnots().array()-activation)/(end-activation)).matrix());
+    auto localGeometry = geometry;
+    localGeometry.contactPhase = 0.0;
+    const double familyReserve = config_.positionUncertainty + 0.4*delta*config_.velocityUncertainty +
+                                0.05*delta*delta*config_.disturbanceBound;
+    localGeometry.horizontalSeparationReserve += familyReserve/config_.maxMarginFraction;
+    auto corridor = buildTerrainSafetyCorridor(terrain, seed, localGeometry, subdivisions, HullBasis::Minvo,
+        map, end, std::max(0.0, (swingStart+lower*duration-activation)/(end-activation)),
+        (swingStart+upper*duration-activation)/(end-activation));
+    for (auto& cell : corridor.cells) {
+        cell.start = (activation-swingStart+cell.start*(end-activation))/duration;
+        cell.end = (activation-swingStart+cell.end*(end-activation))/duration;
+    }
+    corridor.start=lower; corridor.end=upper;
+    return remapCorridor(old, corridor, swingStart, end);
+}
+
 TerrainSafetyCorridor SwingOnlineReplanner::remapCorridor(const BSpline& reference,
         const TerrainSafetyCorridor& corridor, double swingStart, double swingEnd) {
     TerrainSafetyCorridor result = corridor;
@@ -323,7 +421,9 @@ bool SwingOnlineReplanner::validate(const BSpline& candidate, const TerrainSafet
     if (!q.allFinite()) return reject("candidate controls are not finite");
     const double violation=(constraints.A*q-constraints.b).maxCoeff();
     if (violation>1e-8) return reject("candidate hull residual="+std::to_string(violation));
-    for (const auto& segment : extractPolynomialSegments(candidate)) {
+    for (const auto& whole : extractPolynomialSegments(candidate)) {
+      const auto halves=whole.bisect();
+      for (const auto& segment : {halves.first,halves.second}) {
         Eigen::MatrixXd derivative = segment.bezierMap * controls;
         for (int order = 1; order <= 3; ++order) {
             derivative = ((6 - order) / (segment.end - segment.start) *
@@ -336,6 +436,7 @@ bool SwingOnlineReplanner::validate(const BSpline& candidate, const TerrainSafet
                 return reject("candidate derivative order="+std::to_string(order)+" peak="+
                               std::to_string(peak)+" limit="+std::to_string(limit));
         }
+      }
     }
     return true;
 }
@@ -395,7 +496,9 @@ SwingReplanDecision SwingOnlineReplanner::instantiate(const BSpline& planned,
     if ((rows.A*q+support-rows.b).maxCoeff()>1e-8) {
         result.reason="activation family geometry"; return result;
     }
-    for (const auto& segment:extractPolynomialSegments(result.candidate)) {
+    for (const auto& whole:extractPolynomialSegments(result.candidate)) {
+      const auto halves=whole.bisect();
+      for (const auto& segment:{halves.first,halves.second}) {
         Eigen::MatrixXd derivative=segment.bezierMap;
         for (int order=1;order<=3;++order) {
             derivative=((6-order)/(segment.end-segment.start)*
@@ -407,6 +510,7 @@ SwingReplanDecision SwingOnlineReplanner::instantiate(const BSpline& planned,
                 result.reason="activation family derivative";return result;
             }
         }
+      }
     }
     result.outcome=SwingReplanOutcome::Admitted;result.reason="actual boundary family certified";
     return result;
@@ -437,15 +541,19 @@ SwingReplanDecision SwingOnlineReplanner::admit(const BSpline& old, const Terrai
     if (knots.size() == 0 || activation < knots[0] || std::abs(knots[knots.size()-1] - end) > 1e-8)
         return rejected(SwingReplanOutcome::NoExecutingReference, "reference does not cover activation and touchdown");
     if (!corridor.valid || corridor.cells.empty())
-        return rejected(SwingReplanOutcome::RejectedCorridor, "no current terrain corridor certificate");
+        return rejected(SwingReplanOutcome::RejectedCorridor,
+            corridor.failureReason.empty() ? "no current terrain corridor certificate" : corridor.failureReason.c_str());
     const double terminalSpeed = old.getVelocity(end).z();
     if (terminalSpeed < -config_.landingMaxDownSpeed || terminalSpeed > config_.landingMaxUpSpeed)
         return rejected(SwingReplanOutcome::RejectedTerminal, "fixed touchdown velocity outside terminal window");
     const Eigen::Vector3d dp = position - old.getPosition(activation);
     const Eigen::Vector3d dv = velocity - old.getVelocity(activation);
     const Eigen::Vector3d da = acceleration - old.getAcceleration(activation);
-    if (dp.norm() > config_.maxPositionDeviation || dv.norm() > config_.maxVelocityDeviation)
-        return rejected(SwingReplanOutcome::RejectedDeviation, "state outside correction gate");
+    if (dp.norm() > config_.maxPositionDeviation || dv.norm() > config_.maxVelocityDeviation) {
+        const std::string detail = "state outside correction gate: dp=" + std::to_string(dp.norm()) +
+            " dv=" + std::to_string(dv.norm());
+        return rejected(SwingReplanOutcome::RejectedDeviation, detail.c_str());
+    }
     const double delta = std::min(config_.correctionDuration, end - activation);
     std::vector<Eigen::Vector3d> d;
     correctionControlPoints(delta, dp, dv, da, d);

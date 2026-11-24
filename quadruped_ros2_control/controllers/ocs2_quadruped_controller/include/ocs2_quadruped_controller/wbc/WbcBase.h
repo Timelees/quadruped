@@ -40,6 +40,7 @@ namespace ocs2::legged_robot
         struct SwingReference {
             vector3_t position, velocity, acceleration;
             bool onlineUpdate = false;
+            double verticalErrorGain = 0.0;
         };
         using SwingReferenceCallback = std::function<bool(size_t, SwingReference&)>;
         void setSwingReferenceCallback(SwingReferenceCallback callback) { swing_reference_callback_ = std::move(callback); }
@@ -130,6 +131,8 @@ namespace ocs2::legged_robot
         // Task Parameters:
         vector_t torque_limits_;
         scalar_t friction_coeff_{}, swing_kp_{}, swing_kd_{};
+        Vector6 base_position_cost_=Vector6::Zero(), base_momentum_cost_=Vector6::Zero();
+        scalar_t base_acceleration_cost_=1.0;
     };
 } // namespace legged
 #endif // WBCBASE_H

@@ -54,8 +54,8 @@ def world_boxes(path):
     return boxes
 
 
-def signed_clearance(points, boxes, radius=.019):
-    result = points[:, 2]-radius
+def signed_clearance(points, boxes, radius=.019, *, include_ground=True):
+    result = points[:, 2]-radius if include_ground else np.full(len(points),np.inf)
     for centre, orientation, half in boxes:
         delta = np.abs((points-centre) @ orientation)-half
         distance = np.linalg.norm(np.maximum(delta, 0), axis=1) + np.minimum(delta.max(axis=1), 0)

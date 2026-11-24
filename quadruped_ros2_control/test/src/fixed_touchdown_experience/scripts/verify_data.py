@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import numpy as np
 from plot_figures import evaluate, clearance
+from audit_sweep_clearance import audit, spline_segments
 
 
 def main():
@@ -22,11 +23,14 @@ def main():
             actual=evaluate(e[prefix],t[selected],order)[:,2]
             expected=np.array([float(r[field]) for r in rows])[selected]
             err=float(np.max(np.abs(actual-expected)));assert err<1e-7,(field,err);residual[field]=err
-    terminal=[];hull_residuals=[]
+    terminal=[];hull_residuals=[];full_curve=[]
     for e in events:
         values=[float(np.linalg.norm(evaluate(e['new'],[e['end']],order)-evaluate(e['old'],[e['end']],order))) for order in range(3)]
         assert max(values)<1e-6,values
         terminal.append(values)
+        full=audit(spline_segments(e['new'],evaluate,e['now'],e['end']),e['height'],e.get('centre',.15))
+        assert full['status']=='safe',full
+        full_curve.append(full)
         assert e['old_clearance']<0 and e['new_clearance']>0
         if 'certificate' in e:
             certificate=e['certificate'];controls=np.asarray(e['new']['controls'])
@@ -39,6 +43,7 @@ def main():
     summary=dict(accepted_cases=len(events),cpp_trace_residuals=residual,
                  terminal_max_residuals=np.max(terminal,axis=0).tolist(),
                  minvo_cells_checked=len(hull_residuals),minvo_max_violation=max(hull_residuals,default=None),
+                 complete_remaining_curves_safe=len(full_curve),
                  evidence='independent NumPy evaluation versus native production C++ spline evaluations')
     (a.mechanism/'independent_audit.json').write_text(json.dumps(summary,indent=2)+'\n');print(json.dumps(summary))
 

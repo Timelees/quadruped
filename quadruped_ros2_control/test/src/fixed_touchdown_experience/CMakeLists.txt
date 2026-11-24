@@ -21,7 +21,10 @@ install(TARGETS hull_export DESTINATION lib/${PROJECT_NAME})
 install(TARGETS feasibility_sweep DESTINATION lib/${PROJECT_NAME})
 install(TARGETS mechanism_experiment DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY scripts DESTINATION share/${PROJECT_NAME})
+install(DIRECTORY config DESTINATION share/${PROJECT_NAME})
 install(PROGRAMS scripts/run_experiment.py scripts/plot_figures.py scripts/verify_data.py
   scripts/summarize_data.py scripts/prepare_sweep.py scripts/analyze_extended.py
-  scripts/plot_extended.py scripts/verify_extended.py scripts/run_extended.py DESTINATION lib/${PROJECT_NAME})
+  scripts/verify_extended.py scripts/run_extended.py DESTINATION lib/${PROJECT_NAME})
+install(PROGRAMS scripts/collect_timing.py scripts/audit_sweep_clearance.py DESTINATION lib/${PROJECT_NAME})
+install(PROGRAMS scripts/replay_rviz.py DESTINATION lib/${PROJECT_NAME})
 ament_package()

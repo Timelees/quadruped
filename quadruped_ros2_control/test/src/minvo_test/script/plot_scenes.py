@@ -18,9 +18,9 @@ import numpy as np
 import yaml
 
 COLORS = {'reference': '#ec2634', 'Bezier': '#ef9a23', 'MINVO': '#08a532', 'MINVO_geometry': '#2471cb'}
-LABELS = {'reference': '参考轨迹', 'Bezier': 'Bezier + 跨越约束', 'MINVO': 'MINVO + 跨越约束',
-          'MINVO_geometry': 'MINVO 几何约束'}
-SCENE_NAMES = {'single': '单障碍', 'pillars': '连续柱台', 'stairs': '楼梯'}
+LABELS = {'reference': 'Reference', 'MINVO': 'Optimized trajectory',
+          'Bezier': '_nolegend_', 'MINVO_geometry': '_nolegend_'}
+SCENE_NAMES = {'single': 'Single obstacle', 'pillars': 'Continuous pillars', 'stairs': 'Stairs'}
 
 
 def rows(path):
@@ -67,20 +67,14 @@ def main():
     root = Path(__file__).resolve().parents[1]
     parser.add_argument('--data', type=Path, default=root / 'data')
     parser.add_argument('--result', type=Path, default=root / 'result')
-    parser.add_argument('--font', type=Path, help='宋体字体文件，例如 simsun.ttc')
+    parser.add_argument('--font', type=Path, help='Optional font file, for example simsun.ttc')
     args = parser.parse_args()
     args.result.mkdir(parents=True, exist_ok=True)
     if args.font:
         font_manager.fontManager.addfont(str(args.font))
         family = font_manager.FontProperties(fname=str(args.font)).get_name()
     else:
-        installed = {f.name for f in font_manager.fontManager.ttflist}
-        family = next((f for f in ['SimSun', '宋体', 'NSimSun', 'Noto Serif CJK SC',
-                                  'Noto Serif CJK JP'] if f in installed), None)
-        if family is None:
-            raise SystemExit('未找到宋体或中文衬线字体，请用 --font 指定字体文件')
-        if family not in ['SimSun', '宋体', 'NSimSun']:
-            print('未安装微软宋体，使用思源宋体替代；可用 --font 指定 simsun.ttc')
+        family = 'DejaVu Serif'
     plt.rcParams.update({'font.family': family, 'svg.fonttype': 'none', 'axes.unicode_minus': False})
     scenes = [p for p in args.data.iterdir() if (p / 'map.csv').exists()]
     if not scenes:
@@ -98,18 +92,12 @@ def main():
             np.array(visualization['colors']) / 255.0, N=1024)
         xs = np.unique(column(terrain, 'x')); ys = np.unique(column(terrain, 'y'))
         heights = {(float(r['x']), float(r['y'])): float(r['z']) for r in terrain}
-        xx, yy = np.meshgrid(xs, ys)
         zz = np.array([[heights[x, y] for x in xs] for y in ys])
         norm = Normalize(*visualization['height_range'])
         methods = [m for m in ['reference', 'Bezier', 'MINVO_geometry', 'MINVO'] if any(r['method'] == m for r in trajectories)]
-        if 'MINVO_geometry' not in methods:
-            LABELS['Bezier'], LABELS['MINVO'] = 'Bezier 优化', 'MINVO 优化'
-        else:
-            LABELS['Bezier'], LABELS['MINVO'] = 'Bezier + 跨越约束', 'MINVO + 跨越约束'
         swings = sorted({int(r['swing']) for r in trajectories})
-        fig = plt.figure(figsize=(14, 8), constrained_layout=True)
-        grid = fig.add_gridspec(2, 2, width_ratios=[1.15, 1])
-        spatial = fig.add_subplot(grid[:, 0], projection='3d', computed_zorder=False)
+        fig_a = plt.figure(figsize=(9, 7), constrained_layout=True)
+        spatial = fig_a.add_subplot(111, projection='3d', computed_zorder=False)
         resolution = scene_config['map']['resolution']
         half_cell = resolution / 2
         top_faces, top_colors = [], []
@@ -155,8 +143,7 @@ def main():
                                                    edgecolors='none', antialiased=False, zorder=1))
         spatial.set(xlim=(xs[0], xs[-1]), ylim=(ys[0], ys[-1]),
                     zlim=(0, max(float(zz.max()), column(trajectories, 'z').max()) * 1.15))
-        side = fig.add_subplot(grid[0, 1]); top = fig.add_subplot(grid[1, 1])
-        top.pcolormesh(xx, yy, zz, cmap=cmap, norm=norm, shading='nearest')
+        fig_b, side = plt.subplots(figsize=(9, 5.5), constrained_layout=True)
         nearest_y = ys[np.argmin(np.abs(ys))]
         side.fill_between(xs, 0, [heights[x, nearest_y] for x in xs], color='#91969b', alpha=.6, step='mid')
         for swing in swings:
@@ -164,18 +151,21 @@ def main():
             for method in methods:
                 curve(spatial, group, method, ('x', 'y', 'z'), swing == 0)
                 curve(side, group, method, label=swing == 0)
-                curve(top, group, method, ('x', 'y'), swing == 0)
-        spatial.set(xlabel='前进方向 x (m)', ylabel='横向 y (m)', zlabel='高程 z (m)', title='(a) 高程图与足端轨迹')
+        spatial.set(xlabel='Forward x (m)', ylabel='Lateral y (m)', zlabel='Elevation z (m)',
+                    title='(a) Elevation map and foot trajectories')
         spatial.set_box_aspect((2.2, 1, .85)); spatial.view_init(20, -76)
         spatial.set_proj_type('ortho')
-        side.set(xlabel='前进方向 x (m)', ylabel='足端高度 z (m)', title='(b) 侧视图与碰撞几何')
-        top.set(xlabel='前进方向 x (m)', ylabel='横向 y (m)', title='(c) 俯视高程图')
-        top.set_aspect('equal'); side.grid(alpha=.2); side.legend(fontsize=8)
-        fig.colorbar(plt.cm.ScalarMappable(norm=norm, cmap=cmap), ax=[spatial, top], label='高程 (m)', shrink=.55)
-        fig.suptitle(f'{SCENE_NAMES.get(name, name)}：高程地图与优化轨迹')
+        spatial.legend(loc='upper left', fontsize=8)
+        side.set(xlabel='Forward x (m)', ylabel='Foot height z (m)', title='(b) Side view and collision geometry')
+        side.grid(alpha=.2); side.legend(fontsize=8)
+        fig_a.colorbar(plt.cm.ScalarMappable(norm=norm, cmap=cmap), ax=spatial,
+                       label='Elevation (m)', shrink=.65, pad=.16)
+        fig_a.suptitle(f'{SCENE_NAMES.get(name, name)}: elevation map and optimized trajectories')
+        fig_b.suptitle(f'{SCENE_NAMES.get(name, name)}: side-view trajectories')
         for suffix in ['png', 'svg']:
-            fig.savefig(args.result / f'{name}_overview.{suffix}')
-        plt.close(fig)
+            fig_a.savefig(args.result / f'{name}_overview_a.{suffix}')
+            fig_b.savefig(args.result / f'{name}_overview_b.{suffix}')
+        plt.close(fig_a); plt.close(fig_b)
 
         fig, axes = plt.subplots(len(swings), 2, figsize=(13, max(4, 3.3 * len(swings))), squeeze=False, constrained_layout=True)
         for swing, axrow in zip(swings, axes):
@@ -209,8 +199,8 @@ def main():
             for ax in axrow:
                 allx = column(group, 'x'); ax.set_xlim(allx.min()-.025, allx.max()+.025)
                 ax.set(xlabel='x (m)', ylabel='z (m)'); ax.grid(alpha=.2)
-            axrow[0].set_title(f'摆动 {swing}：参考轨迹与优化轨迹'); axrow[0].legend(fontsize=8)
-            axrow[1].set_title('同一 MINVO 曲线与分段：Bezier 包络 / MINVO 包络')
+            axrow[0].set_title(f'Swing {swing}: reference and optimized trajectories'); axrow[0].legend(fontsize=8)
+            axrow[1].set_title('Same MINVO curve and spans: Bezier / MINVO hulls')
         fig.savefig(args.result / f'{name}_swings_hulls.png'); fig.savefig(args.result / f'{name}_swings_hulls.svg'); plt.close(fig)
 
         fig, axes = plt.subplots(3, 1, figsize=(9, 8), sharex=True, constrained_layout=True)
@@ -219,9 +209,10 @@ def main():
             for ax, key in zip(axes, ['z', 'vz', 'az']):
                 ax.plot(column(group, 't'), column(group, key), color=COLORS[method], label=LABELS[method],
                         linestyle='--' if method == 'reference' else '-')
-                ax.set_ylabel({'z':'足端高度 z (m)', 'vz':'垂直速度 (m/s)', 'az':'垂直加速度 (m/s²)'}[key]); ax.grid(alpha=.2)
-        axes[0].legend(fontsize=8); axes[-1].set_xlabel('摆动时间 (s)')
-        fig.suptitle(f'{SCENE_NAMES.get(name, name)}：摆动 {swings[len(swings)//2]} 的位置、速度与加速度')
+                ax.set_ylabel({'z':'Foot height z (m)', 'vz':'Vertical velocity (m/s)',
+                               'az':'Vertical acceleration (m/s²)'}[key]); ax.grid(alpha=.2)
+        axes[0].legend(fontsize=8); axes[-1].set_xlabel('Swing time (s)')
+        fig.suptitle(f'{SCENE_NAMES.get(name, name)}: swing {swings[len(swings)//2]} position, velocity, and acceleration')
         fig.savefig(args.result / f'{name}_kinematics.png'); fig.savefig(args.result / f'{name}_kinematics.svg'); plt.close(fig)
 
         # Detail panel follows the reference figure layout: actual collision + local hull geometry.
@@ -237,7 +228,7 @@ def main():
                 for x0, x1, y0, y1, height in scene_config['obstacles']])
             return distance - radius
         witness = min(reference, key=nominal_margin)
-        detail_title = '参考碰撞与优化结果' if nominal_margin(witness) < -1e-7 else '参考与优化的接触位置'
+        detail_title = 'reference collision and optimized result' if nominal_margin(witness) < -1e-7 else 'reference and optimized contact'
         swing = int(witness['swing'])
         group = [r for r in trajectories if int(r['swing']) == swing]
         focus = float(witness['x'])
@@ -251,11 +242,11 @@ def main():
             contact = min(samples, key=lambda r: abs(float(r['t']) - float(witness['t'])))
             ax.add_patch(Circle((float(contact['x']), float(contact['z']) + radius), radius,
                                fill=False, edgecolor=COLORS[method], linewidth=1.8,
-                               label=LABELS[method] + '：同一时刻足端轮廓'))
+                               label='_nolegend_'))
         ax.set_aspect('equal', adjustable='box')
         ax.axvline(focus, color='#ec2634', linewidth=.7, alpha=.4)
-        ax.set(xlim=(focus-.12, focus+.12), xlabel='前进方向 x (m)', ylabel='足端高度 z (m)',
-               title=f'{SCENE_NAMES.get(name, name)}：摆动 {swing} {detail_title}')
+        ax.set(xlim=(focus-.12, focus+.12), xlabel='Forward x (m)', ylabel='Foot height z (m)',
+               title=f'{SCENE_NAMES.get(name, name)}: swing {swing} {detail_title}')
         ax.legend(fontsize=8); ax.grid(alpha=.2)
         fig.savefig(args.result / f'{name}_collision_detail.png'); fig.savefig(args.result / f'{name}_collision_detail.svg'); plt.close(fig)
     with (args.data / 'hull_metrics.csv').open('w') as stream:

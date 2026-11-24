@@ -1,0 +1,15 @@
+{
+  "n": 5600,
+  "instantiated": 1268,
+  "safe": 1233,
+  "collision": 35,
+  "unknown": 0,
+  "tolerance_m": 1e-09,
+  "max_depth": 20,
+  "method": "Adaptive Bernstein AABB / sphere-prism separation over complete remaining curve",
+  "source_sha256": {
+    "trials.csv": "b6c54d5d2f88dbacf292d552af2806bd528e4c0477b275a6debf6c278b596b66",
+    "accepted.jsonl": "640e8f1e19d68f817c1642e56cb7771b68cf08cea9e8ce25f47d8fb34aee094b",
+    "hulls_instantiated.jsonl": "81c3c3b0d998dde9faf0fe94db1d2dd9fc77271ef445b6c15fc7631db809c3a8"
+  }
+}

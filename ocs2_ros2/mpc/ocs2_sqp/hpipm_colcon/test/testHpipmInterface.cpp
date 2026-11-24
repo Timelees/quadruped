@@ -34,6 +34,76 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <ocs2_core/test/testTools.h>
 #include <ocs2_oc/test/testProblemsGeneration.h>
 
+TEST(test_hpiphm_interface, ill_conditioned_active_faces_recover_without_relaxation) {
+  using namespace ocs2;
+  // Compact deterministic reproduction of loss of stationarity in classical
+  // Riccati recursion with active state faces. The zero trajectory is feasible.
+  constexpr int nx = 4, nu = 2, stages = 20;
+  auto dynamics = VectorFunctionLinearApproximation::Zero(nx, nx, nu);
+  dynamics.dfdx.setIdentity();
+  dynamics.dfdx(0, 1) = dynamics.dfdx(2, 3) = .01;
+  for (int i = 0; i < nx; ++i) for (int j = 0; j < nu; ++j)
+    dynamics.dfdu(i, j) = .01 * std::sin((i + 1) * (j + 2) + 9);
+  matrix_t factor(nx, nx);
+  for (int i = 0; i < nx; ++i) for (int j = 0; j < nx; ++j)
+    factor(i, j) = std::pow(10., 4. * (i - 1.) / 3.) * std::sin((i + 2) * (j + 1) + 9);
+  std::vector<VectorFunctionLinearApproximation> system(stages, dynamics), constraints;
+  std::vector<ScalarFunctionQuadraticApproximation> cost;
+  for (int k = 0; k <= stages; ++k) {
+    const int inputs = k < stages ? nu : 0;
+    auto c = ScalarFunctionQuadraticApproximation::Zero(nx, inputs);
+    c.dfdxx = factor.transpose() * factor;
+    c.dfdx = -c.dfdxx * vector_t::Ones(nx);
+    if (inputs) c.dfduu.setIdentity();
+    cost.push_back(std::move(c));
+    auto g = VectorFunctionLinearApproximation::Zero(2 * nx, nx, inputs);
+    g.f.setConstant(.1);
+    g.dfdx.topRows(nx).setIdentity();
+    g.dfdx.bottomRows(nx) = -matrix_t::Identity(nx, nx);
+    constraints.push_back(std::move(g));
+  }
+  HpipmInterface solver(extractSizesFromProblem(system, cost, &constraints));
+  vector_array_t x, u;
+  for (int repeat = 0; repeat < 2; ++repeat) {
+    ASSERT_EQ(solver.solve(vector_t::Zero(nx), system, cost, &constraints, x, u, false,
+                           std::vector<int>(stages + 1, 0)), hpipm_status::SUCCESS);
+    for (int k = 0; k <= stages; ++k) {
+      EXPECT_GE((constraints[k].f + constraints[k].dfdx * x[k]).minCoeff(), -1e-8);
+      if (k < stages)
+        EXPECT_LT((x[k + 1] - dynamics.dfdx * x[k] - dynamics.dfdu * u[k]).lpNorm<Eigen::Infinity>(), 1e-8);
+    }
+  }
+}
+
+TEST(test_hpiphm_interface, mixed_inequality_bounds_and_equality_reuse) {
+  using namespace ocs2;
+  auto dynamics = VectorFunctionLinearApproximation::Zero(1,1,2);
+  dynamics.dfdx.setIdentity(); dynamics.dfdu.setOnes();
+  std::vector<VectorFunctionLinearApproximation> system{dynamics};
+  auto running = ScalarFunctionQuadraticApproximation::Zero(1,2);
+  running.dfduu.setIdentity(); running.dfdu.setConstant(-2.);
+  std::vector<ScalarFunctionQuadraticApproximation> cost{
+      running, ScalarFunctionQuadraticApproximation::Zero(1,0)};
+  auto input = VectorFunctionLinearApproximation::Zero(2,1,2);
+  input.f << 0., .3; input.dfdu << 1., -1., -1., 0.;
+  auto state = VectorFunctionLinearApproximation::Zero(1,1,0);
+  state.f[0] = .25; state.dfdx(0,0) = -1.;
+  std::vector<VectorFunctionLinearApproximation> constraints{input,state};
+  HpipmInterface solver(extractSizesFromProblem(system,cost,&constraints));
+  vector_array_t x,u;
+  ASSERT_EQ(solver.solve(vector_t::Zero(1),system,cost,&constraints,x,u,false,{1,0}), hpipm_status::SUCCESS);
+  EXPECT_NEAR(x[1][0],.25,1e-7);
+  EXPECT_NEAR(u[0][0],.125,1e-7);
+  EXPECT_NEAR(u[0][0],u[0][1],1e-7);
+  // An inactive inequality has positive slack, not an unintended equality.
+  EXPECT_GT((constraints[0].f+constraints[0].dfdu*u[0])[1],.1);
+  cost[0].dfdu.setZero(); constraints[1].f[0] = .6;
+  ASSERT_EQ(solver.solve(vector_t::Zero(1),system,cost,&constraints,x,u,false), hpipm_status::SUCCESS);
+  EXPECT_NEAR(u[0][0],.3,1e-7);
+  EXPECT_NEAR(x[1][0],.6,1e-7);
+  EXPECT_THROW(solver.solve(vector_t::Zero(1),system,cost,&constraints,x,u,false,{3,0}),std::invalid_argument);
+}
+
 TEST(test_hpiphm_interface, solve_and_check_dynamic) {
   int nx = 3;
   int nu = 2;

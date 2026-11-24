@@ -1,0 +1,96 @@
+{
+  "decisions": [
+    {
+      "leg": 0,
+      "activation": 23.205,
+      "outcome": 4,
+      "reason": "candidate fixed-state constraint violated: derivative2 correction_interval=[-0.0145012,-0.00468336]",
+      "compute_ms": 8.90617,
+      "remaining": 0.355,
+      "position_delta": 0.0183828
+    },
+    {
+      "leg": 0,
+      "activation": 23.305,
+      "outcome": 4,
+      "reason": "candidate fixed-state constraint violated: corridor phase=[0.379687,0.396875] normal=[0 1 0] correction_interval=[-1e+20,-0.00355788]",
+      "compute_ms": 11.9605,
+      "remaining": 0.255,
+      "position_delta": 0.033292
+    },
+    {
+      "leg": 0,
+      "activation": 23.43,
+      "outcome": 3,
+      "reason": "state outside correction gate: dp=0.034610 dv=1.114880",
+      "compute_ms": 0.24844,
+      "remaining": 0.13,
+      "position_delta": 0.0346105
+    },
+    {
+      "leg": 1,
+      "activation": 23.595,
+      "outcome": 4,
+      "reason": "candidate QP failed: Initial QP could not be solved due to infeasibility! (variables=85, rows=720, iterations=129)",
+      "compute_ms": 95.7916,
+      "remaining": 0.365,
+      "position_delta": 0.0112122
+    },
+    {
+      "leg": 1,
+      "activation": 23.73,
+      "outcome": 3,
+      "reason": "state outside correction gate: dp=0.078607 dv=1.181370",
+      "compute_ms": 0.283973,
+      "remaining": 0.23,
+      "position_delta": 0.0786073
+    },
+    {
+      "leg": 1,
+      "activation": 24.405,
+      "outcome": 4,
+      "reason": "candidate QP failed: Maximum number of working set recalculations performed (variables=90, rows=770, iterations=200)",
+      "compute_ms": 157.068,
+      "remaining": 0.355,
+      "position_delta": 0.0248056
+    },
+    {
+      "leg": 1,
+      "activation": 25.205,
+      "outcome": 4,
+      "reason": "candidate IK workspace bounds invalid",
+      "compute_ms": 6.62687,
+      "remaining": 0.355,
+      "position_delta": 0.0209349
+    },
+    {
+      "leg": 2,
+      "activation": 25.205,
+      "outcome": 4,
+      "reason": "candidate IK workspace bounds invalid",
+      "compute_ms": 4.78069,
+      "remaining": 0.355,
+      "position_delta": 0.0142974
+    },
+    {
+      "leg": 1,
+      "activation": 25.315,
+      "outcome": 3,
+      "reason": "state outside correction gate: dp=0.198790 dv=3.287485",
+      "compute_ms": 0.657047,
+      "remaining": 0.245,
+      "position_delta": 0.19879
+    },
+    {
+      "leg": 2,
+      "activation": 25.315,
+      "outcome": 3,
+      "reason": "state outside correction gate: dp=0.033201 dv=1.383985",
+      "compute_ms": 0.406793,
+      "remaining": 0.245,
+      "position_delta": 0.0332013
+    }
+  ],
+  "applied": [],
+  "applied_envelopes": []
+}

@@ -10,6 +10,7 @@
 #include <ocs2_quadruped_controller/interface/constraint/SwingTrajectoryQPOptimizer.h>
 #include <ocs2_quadruped_controller/interface/constraint/SwingTrajectoryPlanner.h>
 #include <ocs2_quadruped_controller/perceptive/interface/PerceptiveLeggedReferenceManager.h>
+#include <ocs2_quadruped_controller/perceptive/interface/ConvexRegionSelector.h>
 
 using namespace ocs2::legged_robot;
 
@@ -76,15 +77,16 @@ void checkWorkspaceSeed() {
     require(std::abs(manager.swingNominalState(1.3, 0.0, initial, targets)[6] - 0.13) < 1e-12,
             "Swing workspace froze the body at the target horizon before touchdown.");
     const auto bounds = manager.swingHeightBounds(0, ocs2::vector_t::Zero(15), {0.5, 0, 0});
-    // The production IK residual and section bisection both use 1 mm tolerance.
+    // Section bisection uses 1 mm resolution; pose IK converges independently.
     require(std::abs(bounds[0] + 0.75) < 2e-3 && std::abs(bounds[1] - 0.25) < 2e-3,
             "Workspace search rejected a reachable vertical line because nominal height was infeasible.");
     requireThrows([&] { manager.swingHeightBounds(0, ocs2::vector_t::Zero(15), {1.5, 0, 0}); },
                   "Workspace search accepted an unreachable horizontal path.");
 }
 
-class TerrainCommitProbe final : public ocs2::SolverSynchronizedModule {
+class TerrainCommitProbe final : public PlanarTerrainReceiver {
 public:
+    using PlanarTerrainReceiver::PlanarTerrainReceiver;
     int revision = 0;
     void preSolverRun(double, double, const ocs2::vector_t&,
                       const ocs2::ReferenceManagerInterface&) override { ++revision; }
@@ -108,8 +110,14 @@ protected:
 void checkTerrainCommitOrder() {
     ocs2::CentroidalModelInfo info{};
     CurvedWorkspaceKinematics kinematics;
-    TerrainReferenceProbe manager(info, nullptr, nullptr, nullptr, kinematics, 0.28);
-    manager.terrain = std::make_shared<TerrainCommitProbe>();
+    auto map=std::make_shared<convex_plane_decomposition::PlanarTerrain>();
+    auto sdf=std::make_shared<grid_map::SignedDistanceField>();
+    auto planner=std::make_shared<SwingTrajectoryPlanner>(SwingTrajectoryPlanner::Config{},1);
+    auto selector=std::make_shared<ConvexRegionSelector>(info,map,kinematics,4);
+    if (!rclcpp::ok()) rclcpp::init(0,nullptr);
+    auto node=std::make_shared<rclcpp_lifecycle::LifecycleNode>("terrain_commit_order_regression");
+    TerrainReferenceProbe manager(info, nullptr, planner, selector, kinematics, 0.28);
+    manager.terrain = std::make_shared<TerrainCommitProbe>(node,map,sdf,"/terrain_commit_test","height");
     manager.setTerrainReceiver(manager.terrain);
     for (int i = 0; i < 2; ++i) {
         manager.preSolverRun(i, i + 1.0, ocs2::vector_t::Zero(15));

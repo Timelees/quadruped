@@ -30,13 +30,7 @@ def configure_font(path):
         font_manager.fontManager.addfont(str(path))
         family = font_manager.FontProperties(fname=str(path)).get_name()
     else:
-        installed = {f.name for f in font_manager.fontManager.ttflist}
-        family = next((f for f in ['SimSun', '宋体', 'Noto Serif CJK SC', 'Noto Serif CJK JP']
-                       if f in installed), None)
-        if family is None:
-            raise SystemExit('请用 --font 指定宋体字体文件')
-        if family not in ['SimSun', '宋体']:
-            print('使用思源宋体；可用 --font 指定微软宋体文件')
+        family = 'DejaVu Serif'
     plt.rcParams.update({'font.family': family, 'axes.unicode_minus': False,
                          'svg.fonttype': 'none', 'font.size': 11, 'savefig.dpi': 180})
 
@@ -47,7 +41,7 @@ def main():
     parser.add_argument('--scene', choices=['single'], default='single')
     parser.add_argument('--swing', type=int, default=0)
     parser.add_argument('--method', choices=['reference', 'Bezier', 'MINVO', 'MINVO_geometry'], default='MINVO')
-    parser.add_argument('--span', type=int, help='原始多项式段编号；默认选择 MINVO/Bezier 面积比最小的非退化段')
+    parser.add_argument('--span', type=int, help='原始多项式段编号; 默认选择 MINVO/Bezier 面积比最小的非退化段')
     parser.add_argument('--data', type=Path, default=root / 'data')
     parser.add_argument('--result', type=Path, default=root / 'result')
     parser.add_argument('--font', type=Path)
@@ -62,7 +56,7 @@ def main():
     knots = sorted(filter(matching, rows(directory / 'knots.csv')), key=lambda r: int(r['index']))
     exported = list(filter(matching, rows(directory / 'hulls.csv')))
     if not curves or not exported:
-        raise SystemExit('没有指定轨迹的数据，请先运行 minvo_scene 导出')
+        raise SystemExit('没有指定轨迹的数据, 请先运行 minvo_scene 导出')
     control_points = np.c_[column(controls, 'x'), column(controls, 'z_minus_radius')]
     knot_values = column(knots, 'knot')
     degree = len(knot_values) - len(control_points) - 1
@@ -80,7 +74,7 @@ def main():
             hulls[basis] = np.c_[column(vertices, 'x'), column(vertices, 'z')]
         samples = [r for r in curves if start-1e-10 <= float(r['t']) <= end+1e-10]
         if len(samples) < 3:
-            raise SystemExit('分段采样不足，请先提高生产导出采样密度')
+            raise SystemExit('分段采样不足, 请先提高生产导出采样密度')
         curve_points = np.c_[column(samples, 'x'), column(samples, 'z')]
         # This checks only the exported samples, not a new continuous collision certificate.
         for basis, _ in BASES:
@@ -101,10 +95,10 @@ def main():
         spans[index] = (hulls, samples, row)
     candidates = [r for r in metrics if r['bezier_area_m2'] > 1e-12]
     if not candidates:
-        raise SystemExit('所有包络在 XZ 平面退化，无法进行面积比较')
+        raise SystemExit('所有包络在 XZ 平面退化, 无法进行面积比较')
     selected = args.span if args.span is not None else min(candidates, key=lambda r: r['minvo_over_bezier'])['span']
     if selected not in spans:
-        raise SystemExit(f'分段不存在，可选：{list(spans)}')
+        raise SystemExit(f'分段不存在, 可选：{list(spans)}')
     hulls, samples, selected_metrics = spans[selected]
     stem = f'{args.scene}_swing{args.swing}_{args.method}_local_envelopes'
     args.result.mkdir(parents=True, exist_ok=True)
@@ -122,13 +116,13 @@ def main():
                 boundary = polygon(vertices)
                 ax.add_patch(Polygon(boundary, facecolor=colors[basis],
                                      edgecolor=colors[basis], alpha=.22 if basis == 'Bezier' else .35,
-                                     linewidth=1.6, label=basis+' 包络' if j == 0 else None,
+                                     linewidth=1.6, label=basis+' hull' if j == 0 else None,
                                      zorder=2 if basis == 'Bezier' else 3))
                 if show_vertices:
                     ax.scatter(vertices[:, 0], vertices[:, 1], c=colors[basis], s=28,
                                edgecolors='white', linewidths=.4, zorder=5)
         ax.grid(alpha=.2)
-        ax.set(xlabel='前进方向 x (m)', ylabel='足端高度 z (m)')
+        ax.set(xlabel='Forward x (m)', ylabel='Foot height z (m)')
         ax.legend(loc='best', fontsize=10)
 
     fig, ax = plt.subplots(figsize=(10, 5.5), layout='constrained')
@@ -137,7 +131,7 @@ def main():
             ax.fill_between([x0, x1], 0, height, color='#a8a8a8', alpha=.35)
     plot_envelopes(ax, list(spans), False)
     ax.plot(column(curves,'x'), column(curves,'z'), color='#253442', linewidth=1.4,
-            label='同一条 MINVO 优化曲线', zorder=6)
+            label='Same optimized MINVO curve', zorder=6)
     for index in spans:
         row = spans[index][2]
         mid = min(curves, key=lambda r: abs(float(r['t'])-(row['start']+row['end'])/2))
@@ -148,8 +142,8 @@ def main():
     ax.legend(loc='lower center', fontsize=10)
     ax.set_aspect('equal', adjustable='box')
     ax.margins(x=.06,y=.20)
-    ax.set_title('单障碍：完整轨迹在 XZ 平面的分段包络叠加（等比例坐标）\n'
-                 f'同一曲线、同一原始分段；面积总和：Bezier {bezier_sum*1e6:.1f} mm²，'
+    ax.set_title('Single obstacle: full-trajectory span hulls in XZ (equal scale)\n'
+                 f'Same curve and original spans; total area: Bezier {bezier_sum*1e6:.1f} mm², '
                  f'MINVO {minvo_sum*1e6:.1f} mm²')
     for extension in ['png','svg']:
         fig.savefig(args.result / f'single_envelopes_full.{extension}')
@@ -169,29 +163,29 @@ def main():
         vertices = local_coordinates(hulls[basis])
         ax.add_patch(Polygon(polygon(vertices), facecolor=colors[basis], edgecolor=colors[basis],
                              alpha=.30 if basis == 'Bezier' else .45, linewidth=2,
-                             label=basis+' 包络', zorder=2 if basis == 'Bezier' else 3))
+                             label=basis+' hull', zorder=2 if basis == 'Bezier' else 3))
         ax.scatter(vertices[:, 0], vertices[:, 1], c=colors[basis], s=40,
                    edgecolors='white', linewidths=.6, zorder=5)
     rotated_curve = local_coordinates(curve_points)
     ax.plot(rotated_curve[:, 0], rotated_curve[:, 1], color='#253442', linewidth=1.6,
-            label='同一曲线段', zorder=6)
-    ax.set(xlabel='沿曲线弦方向的距离 (mm)', ylabel='垂直弦方向的偏差 (mm)')
+            label='Same curve segment', zorder=6)
+    ax.set(xlabel='Distance along chord (mm)', ylabel='Normal offset from chord (mm)')
     ax.grid(alpha=.2)
     local = local_coordinates(np.vstack([hulls['Bezier'],hulls['MINVO']]))
     lo, hi = local.min(axis=0), local.max(axis=0)
     pad = np.maximum((hi-lo)*.12,1e-5)
     ax.set(xlim=(lo[0]-pad[0],hi[0]+pad[0]),ylim=(lo[1]-pad[1],hi[1]+pad[1]))
     ratio = selected_metrics['minvo_over_bezier']
-    ax.set_title(f'单障碍：第 {selected} 段包络放大（XZ 平面旋转至弦方向，法向放大显示）\n'
-                 f't = {selected_metrics["start"]:.3f}–{selected_metrics["end"]:.3f} s；'
-                 f'Bezier {selected_metrics["bezier_area_m2"]*1e6:.3f} mm²，'
-                 f'MINVO {selected_metrics["minvo_area_m2"]*1e6:.3f} mm²；减少 {(1-ratio)*100:.1f}%')
+    ax.set_title(f'Single obstacle: span {selected} hulls (chord-aligned XZ; normal axis magnified)\n'
+                 f't = {selected_metrics["start"]:.3f}–{selected_metrics["end"]:.3f} s; '
+                 f'Bezier {selected_metrics["bezier_area_m2"]*1e6:.3f} mm², '
+                 f'MINVO {selected_metrics["minvo_area_m2"]*1e6:.3f} mm²; reduction {(1-ratio)*100:.1f}%')
     ax.legend(loc='best')
     for extension in ['png','svg']:
         fig.savefig(args.result / f'single_envelopes_best_span.{extension}')
     plt.close(fig)
     print(f'Full span area sum MINVO/Bezier={minvo_sum/bezier_sum:.6f}; best span={selected}, ratio={ratio:.6f}')
-    print('输出两张单图（PNG/SVG）；全部原始分段面积指标保留在 CSV。')
+    print('输出两张单图（PNG/SVG）; 全部原始分段面积指标保留在 CSV。')
 
 
 if __name__ == '__main__':

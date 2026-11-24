@@ -271,16 +271,23 @@ namespace ocs2::legged_robot
     {
         wbc.setSwingSafetyCallback({});
         wbc.setSwingReferenceCallback({});
+        if (!swing_planner_) return;
         const double now = ctrl_component_->observation_.time;
-        wbc.setSwingReferenceCallback([snapshot,now](size_t leg,WbcBase::SwingReference& result) {
+        const auto& config=swing_planner_->getConfig();
+        const double verticalGain=config.trackingVerticalHardConstraint ? config.trackingVerticalErrorGain : 0.0;
+        wbc.setSwingReferenceCallback([snapshot,now,verticalGain](size_t leg,WbcBase::SwingReference& result) {
             if (!snapshot) return false;
             for (const auto& swing:(*snapshot)[leg]) {
-                if (!swing.corridor.valid || now<swing.start || now>=swing.end ||
-                    now<swing.reference.getKnots()[0] || now>swing.corridor.mapTiming.validUntil) continue;
+                if (now<swing.start || now>=swing.end || now<swing.reference.getKnots()[0]) continue;
+                // A nominal acceleration reference is kinematic data, separate
+                // from the geometric certificate required for an online update.
+                const bool online=swing.reference.getKnots()[0]>swing.start+1e-9;
+                if (online && (!swing.corridor.valid || now>swing.corridor.mapTiming.validUntil)) continue;
                 result.position=swing.reference.getPosition(now)+swing.corridor.footRadius*vector3_t::UnitZ();
                 result.velocity=swing.reference.getVelocity(now);
                 result.acceleration=swing.reference.getAcceleration(now);
-                result.onlineUpdate=swing.reference.getKnots()[0]>swing.start+1e-9;
+                result.onlineUpdate=online;
+                result.verticalErrorGain=verticalGain;
                 return true;
             }
             return false;

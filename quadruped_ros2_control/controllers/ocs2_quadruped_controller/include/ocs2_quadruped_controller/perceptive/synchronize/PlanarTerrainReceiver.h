@@ -42,6 +42,10 @@ namespace ocs2::legged_robot
         static void filterHeightLayer(grid_map::GridMap& current, const grid_map::GridMap& previous,
                                       const std::string& layer, double alpha);
         static void preserveObservationLayer(grid_map::GridMap& map, const std::string& layer);
+        // Static-scene occlusion memory: retain observed upper heights only
+        // until their per-cell age expires; never fill a never-observed cell.
+        static void retainRecentObservations(grid_map::GridMap& current, const grid_map::GridMap* previous,
+                                             const std::string& layer, double holdSeconds);
 
     private:
         bool sanitizeElevationLayer(convex_plane_decomposition::PlanarTerrain& planarTerrain) const;
@@ -74,6 +78,7 @@ namespace ocs2::legged_robot
         double maxCenterJump_ = 0.6;
         double centerFilterThreshold_ = 0.05;
         double heightFilterAlpha_ = 0.5;
+        double observationHold_ = 0.0; // off unless explicitly configured for a static scene
 
         std::shared_ptr<convex_plane_decomposition::PlanarTerrain> planarTerrainPtr_;
         std::shared_ptr<grid_map::SignedDistanceField> sdfPtr_;

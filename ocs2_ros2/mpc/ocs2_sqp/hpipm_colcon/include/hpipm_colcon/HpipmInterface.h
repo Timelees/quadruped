@@ -86,6 +86,14 @@ class HpipmInterface {
                      std::vector<ScalarFunctionQuadraticApproximation>& cost, std::vector<VectorFunctionLinearApproximation>* constraints,
                      vector_array_t& stateTrajectory, vector_array_t& inputTrajectory, bool verbose = false);
 
+  /** Mixed rows: the first numEqualities[k] rows equal zero, remaining rows are >= 0.
+   * Keeps the equality-only overload and its ABI unchanged.
+   */
+  hpipm_status solve(const vector_t& x0, std::vector<VectorFunctionLinearApproximation>& dynamics,
+                     std::vector<ScalarFunctionQuadraticApproximation>& cost, std::vector<VectorFunctionLinearApproximation>* constraints,
+                     vector_array_t& stateTrajectory, vector_array_t& inputTrajectory, bool verbose,
+                     const std::vector<int>& numEqualities);
+
   /**
    * Return the Riccati cost-to-go for the previously solved problem.
    * Extra information about the initial stage is needed to complete calculation.

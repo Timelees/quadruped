@@ -1,0 +1,1896 @@
+{
+  "decisions": [
+    {
+      "leg": 1,
+      "activation": 23.27,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.196504,
+      "remaining": 0.37,
+      "position_delta": 0.00821533
+    },
+    {
+      "leg": 1,
+      "activation": 23.335,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.159799,
+      "remaining": 0.305,
+      "position_delta": 0.0210568
+    },
+    {
+      "leg": 1,
+      "activation": 23.43,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.104366,
+      "remaining": 0.21,
+      "position_delta": 0.0195268
+    },
+    {
+      "leg": 1,
+      "activation": 23.5,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.069188,
+      "remaining": 0.14,
+      "position_delta": 0.0206437
+    },
+    {
+      "leg": 0,
+      "activation": 23.67,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.147827,
+      "remaining": 0.37,
+      "position_delta": 0.00612451
+    },
+    {
+      "leg": 0,
+      "activation": 23.735,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.151182,
+      "remaining": 0.305,
+      "position_delta": 0.025969
+    },
+    {
+      "leg": 0,
+      "activation": 23.82,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.137727,
+      "remaining": 0.22,
+      "position_delta": 0.0610788
+    },
+    {
+      "leg": 0,
+      "activation": 23.89,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.132381,
+      "remaining": 0.15,
+      "position_delta": 0.0821518
+    },
+    {
+      "leg": 1,
+      "activation": 24.07,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.037637,
+      "remaining": 0.37,
+      "position_delta": 0.0434797
+    },
+    {
+      "leg": 1,
+      "activation": 24.135,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.032335,
+      "remaining": 0.305,
+      "position_delta": 0.0333203
+    },
+    {
+      "leg": 1,
+      "activation": 24.215,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.035358,
+      "remaining": 0.225,
+      "position_delta": 0.0232773
+    },
+    {
+      "leg": 1,
+      "activation": 24.3,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.032035,
+      "remaining": 0.14,
+      "position_delta": 0.0246789
+    },
+    {
+      "leg": 0,
+      "activation": 24.445,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.088747,
+      "remaining": 0.395,
+      "position_delta": 0.00361686
+    },
+    {
+      "leg": 3,
+      "activation": 24.445,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.163902,
+      "remaining": 0.395,
+      "position_delta": 0.00211048
+    },
+    {
+      "leg": 0,
+      "activation": 24.51,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.061952,
+      "remaining": 0.33,
+      "position_delta": 0.0134649
+    },
+    {
+      "leg": 3,
+      "activation": 24.51,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.150594,
+      "remaining": 0.33,
+      "position_delta": 0.0291229
+    },
+    {
+      "leg": 0,
+      "activation": 24.575,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.074875,
+      "remaining": 0.265,
+      "position_delta": 0.00955168
+    },
+    {
+      "leg": 3,
+      "activation": 24.575,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.147947,
+      "remaining": 0.265,
+      "position_delta": 0.0445806
+    },
+    {
+      "leg": 0,
+      "activation": 24.64,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.071412,
+      "remaining": 0.2,
+      "position_delta": 0.0067294
+    },
+    {
+      "leg": 3,
+      "activation": 24.64,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.120459,
+      "remaining": 0.2,
+      "position_delta": 0.0340556
+    },
+    {
+      "leg": 0,
+      "activation": 24.715,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.068109,
+      "remaining": 0.125,
+      "position_delta": 0.0196704
+    },
+    {
+      "leg": 3,
+      "activation": 24.715,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.064588,
+      "remaining": 0.125,
+      "position_delta": 0.0450491
+    },
+    {
+      "leg": 1,
+      "activation": 24.86,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.072198,
+      "remaining": 0.38,
+      "position_delta": 0.0476222
+    },
+    {
+      "leg": 2,
+      "activation": 24.86,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.110655,
+      "remaining": 0.38,
+      "position_delta": 0.0351269
+    },
+    {
+      "leg": 1,
+      "activation": 24.935,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.069627,
+      "remaining": 0.305,
+      "position_delta": 0.0458763
+    },
+    {
+      "leg": 2,
+      "activation": 24.935,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.128236,
+      "remaining": 0.305,
+      "position_delta": 0.0258345
+    },
+    {
+      "leg": 1,
+      "activation": 25.0,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.063445,
+      "remaining": 0.24,
+      "position_delta": 0.0399044
+    },
+    {
+      "leg": 2,
+      "activation": 25.0,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.119898,
+      "remaining": 0.24,
+      "position_delta": 0.0311473
+    },
+    {
+      "leg": 1,
+      "activation": 25.065,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.084113,
+      "remaining": 0.175,
+      "position_delta": 0.0603903
+    },
+    {
+      "leg": 2,
+      "activation": 25.065,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.121376,
+      "remaining": 0.175,
+      "position_delta": 0.100645
+    },
+    {
+      "leg": 0,
+      "activation": 25.265,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.086464,
+      "remaining": 0.375,
+      "position_delta": 0.126983
+    },
+    {
+      "leg": 3,
+      "activation": 25.265,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.029871,
+      "remaining": 0.375,
+      "position_delta": 0.246619
+    },
+    {
+      "leg": 0,
+      "activation": 25.33,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.09167,
+      "remaining": 0.31,
+      "position_delta": 0.237274
+    },
+    {
+      "leg": 3,
+      "activation": 25.33,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.036565,
+      "remaining": 0.31,
+      "position_delta": 0.148333
+    },
+    {
+      "leg": 0,
+      "activation": 25.395,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.087592,
+      "remaining": 0.245,
+      "position_delta": 0.2131
+    },
+    {
+      "leg": 3,
+      "activation": 25.395,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.027295,
+      "remaining": 0.245,
+      "position_delta": 0.0914401
+    },
+    {
+      "leg": 0,
+      "activation": 25.48,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.085058,
+      "remaining": 0.16,
+      "position_delta": 0.213445
+    },
+    {
+      "leg": 3,
+      "activation": 25.48,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.030652,
+      "remaining": 0.16,
+      "position_delta": 0.0567043
+    },
+    {
+      "leg": 1,
+      "activation": 25.65,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.055757,
+      "remaining": 0.39,
+      "position_delta": 0.414475
+    },
+    {
+      "leg": 2,
+      "activation": 25.65,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.159799,
+      "remaining": 0.39,
+      "position_delta": 0.0464366
+    },
+    {
+      "leg": 1,
+      "activation": 25.735,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.056033,
+      "remaining": 0.305,
+      "position_delta": 0.427876
+    },
+    {
+      "leg": 2,
+      "activation": 25.735,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.16636,
+      "remaining": 0.305,
+      "position_delta": 0.0717349
+    },
+    {
+      "leg": 1,
+      "activation": 25.82,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.052161,
+      "remaining": 0.22,
+      "position_delta": 0.420502
+    },
+    {
+      "leg": 2,
+      "activation": 25.82,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.175672,
+      "remaining": 0.22,
+      "position_delta": 0.122112
+    },
+    {
+      "leg": 1,
+      "activation": 25.895,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.064906,
+      "remaining": 0.145,
+      "position_delta": 0.366119
+    },
+    {
+      "leg": 2,
+      "activation": 25.895,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.136279,
+      "remaining": 0.145,
+      "position_delta": 0.103026
+    },
+    {
+      "leg": 0,
+      "activation": 26.055,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.077323,
+      "remaining": 0.385,
+      "position_delta": 0.121755
+    },
+    {
+      "leg": 3,
+      "activation": 26.055,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.030975,
+      "remaining": 0.385,
+      "position_delta": 0.11412
+    },
+    {
+      "leg": 0,
+      "activation": 26.125,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.074698,
+      "remaining": 0.315,
+      "position_delta": 0.162247
+    },
+    {
+      "leg": 3,
+      "activation": 26.125,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.280575,
+      "remaining": 0.315,
+      "position_delta": 0.115783
+    },
+    {
+      "leg": 0,
+      "activation": 26.19,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.073099,
+      "remaining": 0.25,
+      "position_delta": 0.208996
+    },
+    {
+      "leg": 3,
+      "activation": 26.19,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.253873,
+      "remaining": 0.25,
+      "position_delta": 0.0807558
+    },
+    {
+      "leg": 0,
+      "activation": 26.255,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.069046,
+      "remaining": 0.185,
+      "position_delta": 0.230206
+    },
+    {
+      "leg": 3,
+      "activation": 26.255,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.152319,
+      "remaining": 0.185,
+      "position_delta": 0.0720096
+    },
+    {
+      "leg": 1,
+      "activation": 26.455,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.064356,
+      "remaining": 0.385,
+      "position_delta": 0.0861528
+    },
+    {
+      "leg": 2,
+      "activation": 26.455,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.148857,
+      "remaining": 0.385,
+      "position_delta": 0.0329301
+    },
+    {
+      "leg": 1,
+      "activation": 26.53,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.062709,
+      "remaining": 0.31,
+      "position_delta": 0.115572
+    },
+    {
+      "leg": 2,
+      "activation": 26.53,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.146435,
+      "remaining": 0.31,
+      "position_delta": 0.0725336
+    },
+    {
+      "leg": 1,
+      "activation": 26.595,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.055178,
+      "remaining": 0.245,
+      "position_delta": 0.192838
+    },
+    {
+      "leg": 2,
+      "activation": 26.595,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.145981,
+      "remaining": 0.245,
+      "position_delta": 0.0908343
+    },
+    {
+      "leg": 1,
+      "activation": 26.675,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.056341,
+      "remaining": 0.165,
+      "position_delta": 0.174038
+    },
+    {
+      "leg": 2,
+      "activation": 26.675,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.095649,
+      "remaining": 0.165,
+      "position_delta": 0.0576811
+    },
+    {
+      "leg": 0,
+      "activation": 26.845,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.089193,
+      "remaining": 0.395,
+      "position_delta": 0.0779179
+    },
+    {
+      "leg": 0,
+      "activation": 26.915,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.089794,
+      "remaining": 0.325,
+      "position_delta": 0.0673929
+    },
+    {
+      "leg": 0,
+      "activation": 26.98,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.10275,
+      "remaining": 0.26,
+      "position_delta": 0.0414157
+    },
+    {
+      "leg": 0,
+      "activation": 27.045,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.082051,
+      "remaining": 0.195,
+      "position_delta": 0.0673861
+    },
+    {
+      "leg": 0,
+      "activation": 27.11,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.067066,
+      "remaining": 0.13,
+      "position_delta": 0.102128
+    },
+    {
+      "leg": 1,
+      "activation": 27.25,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.039624,
+      "remaining": 0.39,
+      "position_delta": 0.0344912
+    },
+    {
+      "leg": 2,
+      "activation": 27.25,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.126335,
+      "remaining": 0.39,
+      "position_delta": 0.00519195
+    },
+    {
+      "leg": 1,
+      "activation": 27.33,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.040477,
+      "remaining": 0.31,
+      "position_delta": 0.0435663
+    },
+    {
+      "leg": 2,
+      "activation": 27.33,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.125133,
+      "remaining": 0.31,
+      "position_delta": 0.0172191
+    },
+    {
+      "leg": 1,
+      "activation": 27.405,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.031912,
+      "remaining": 0.235,
+      "position_delta": 0.0387658
+    },
+    {
+      "leg": 2,
+      "activation": 27.405,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.090073,
+      "remaining": 0.235,
+      "position_delta": 0.00719296
+    },
+    {
+      "leg": 1,
+      "activation": 27.475,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.029555,
+      "remaining": 0.165,
+      "position_delta": 0.0302348
+    },
+    {
+      "leg": 2,
+      "activation": 27.475,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.084268,
+      "remaining": 0.165,
+      "position_delta": 0.00841178
+    },
+    {
+      "leg": 0,
+      "activation": 27.66,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.082224,
+      "remaining": 0.38,
+      "position_delta": 0.0027848
+    },
+    {
+      "leg": 3,
+      "activation": 27.66,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.172348,
+      "remaining": 0.38,
+      "position_delta": 0.00673197
+    },
+    {
+      "leg": 0,
+      "activation": 27.745,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.064566,
+      "remaining": 0.295,
+      "position_delta": 0.00735199
+    },
+    {
+      "leg": 3,
+      "activation": 27.745,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.163555,
+      "remaining": 0.295,
+      "position_delta": 0.0344473
+    },
+    {
+      "leg": 0,
+      "activation": 27.81,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.074683,
+      "remaining": 0.23,
+      "position_delta": 0.00854866
+    },
+    {
+      "leg": 3,
+      "activation": 27.81,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.162206,
+      "remaining": 0.23,
+      "position_delta": 0.0334285
+    },
+    {
+      "leg": 0,
+      "activation": 27.885,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.070476,
+      "remaining": 0.155,
+      "position_delta": 0.00847941
+    },
+    {
+      "leg": 3,
+      "activation": 27.885,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.105125,
+      "remaining": 0.155,
+      "position_delta": 0.0237639
+    },
+    {
+      "leg": 1,
+      "activation": 28.06,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.057154,
+      "remaining": 0.38,
+      "position_delta": 0.0606607
+    },
+    {
+      "leg": 2,
+      "activation": 28.06,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.111005,
+      "remaining": 0.38,
+      "position_delta": 0.00709622
+    },
+    {
+      "leg": 1,
+      "activation": 28.125,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.070927,
+      "remaining": 0.315,
+      "position_delta": 0.0509989
+    },
+    {
+      "leg": 2,
+      "activation": 28.125,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.113574,
+      "remaining": 0.315,
+      "position_delta": 0.0462096
+    },
+    {
+      "leg": 1,
+      "activation": 28.205,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.061828,
+      "remaining": 0.235,
+      "position_delta": 0.0350996
+    },
+    {
+      "leg": 2,
+      "activation": 28.205,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.123048,
+      "remaining": 0.235,
+      "position_delta": 0.0531168
+    },
+    {
+      "leg": 1,
+      "activation": 28.285,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.059644,
+      "remaining": 0.155,
+      "position_delta": 0.0761488
+    },
+    {
+      "leg": 2,
+      "activation": 28.285,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.08556,
+      "remaining": 0.155,
+      "position_delta": 0.117159
+    },
+    {
+      "leg": 0,
+      "activation": 28.465,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.078589,
+      "remaining": 0.375,
+      "position_delta": 0.0752576
+    },
+    {
+      "leg": 3,
+      "activation": 28.465,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.029809,
+      "remaining": 0.375,
+      "position_delta": 0.177076
+    },
+    {
+      "leg": 0,
+      "activation": 28.53,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.065201,
+      "remaining": 0.31,
+      "position_delta": 0.15821
+    },
+    {
+      "leg": 3,
+      "activation": 28.53,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.028754,
+      "remaining": 0.31,
+      "position_delta": 0.175658
+    },
+    {
+      "leg": 0,
+      "activation": 28.61,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.09867,
+      "remaining": 0.23,
+      "position_delta": 0.175908
+    },
+    {
+      "leg": 3,
+      "activation": 28.61,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.208177,
+      "remaining": 0.23,
+      "position_delta": 0.127152
+    },
+    {
+      "leg": 0,
+      "activation": 28.675,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.068341,
+      "remaining": 0.165,
+      "position_delta": 0.134011
+    },
+    {
+      "leg": 3,
+      "activation": 28.675,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.172766,
+      "remaining": 0.165,
+      "position_delta": 0.0948701
+    },
+    {
+      "leg": 1,
+      "activation": 28.86,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.036498,
+      "remaining": 0.38,
+      "position_delta": 0.0677746
+    },
+    {
+      "leg": 2,
+      "activation": 28.91,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.112943,
+      "remaining": 0.33,
+      "position_delta": 0.0313706
+    },
+    {
+      "leg": 1,
+      "activation": 28.935,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.036165,
+      "remaining": 0.305,
+      "position_delta": 0.0556752
+    },
+    {
+      "leg": 2,
+      "activation": 28.98,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.120857,
+      "remaining": 0.26,
+      "position_delta": 0.0592436
+    },
+    {
+      "leg": 1,
+      "activation": 29.005,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.037173,
+      "remaining": 0.235,
+      "position_delta": 0.0660645
+    },
+    {
+      "leg": 2,
+      "activation": 29.06,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.09472,
+      "remaining": 0.18,
+      "position_delta": 0.0517972
+    },
+    {
+      "leg": 1,
+      "activation": 29.09,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.037334,
+      "remaining": 0.15,
+      "position_delta": 0.0710606
+    },
+    {
+      "leg": 0,
+      "activation": 29.26,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.052688,
+      "remaining": 0.38,
+      "position_delta": 0.0358707
+    },
+    {
+      "leg": 0,
+      "activation": 29.325,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.053021,
+      "remaining": 0.315,
+      "position_delta": 0.0918011
+    },
+    {
+      "leg": 0,
+      "activation": 29.39,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.04132,
+      "remaining": 0.25,
+      "position_delta": 0.123193
+    },
+    {
+      "leg": 0,
+      "activation": 29.46,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.051058,
+      "remaining": 0.18,
+      "position_delta": 0.0872944
+    },
+    {
+      "leg": 1,
+      "activation": 29.645,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.042521,
+      "remaining": 0.395,
+      "position_delta": 0.0977575
+    },
+    {
+      "leg": 2,
+      "activation": 29.645,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.191253,
+      "remaining": 0.395,
+      "position_delta": 0.0044852
+    },
+    {
+      "leg": 1,
+      "activation": 29.72,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.037806,
+      "remaining": 0.32,
+      "position_delta": 0.0883446
+    },
+    {
+      "leg": 2,
+      "activation": 29.72,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.176269,
+      "remaining": 0.32,
+      "position_delta": 0.0225619
+    },
+    {
+      "leg": 1,
+      "activation": 29.8,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.037912,
+      "remaining": 0.24,
+      "position_delta": 0.0609736
+    },
+    {
+      "leg": 2,
+      "activation": 29.8,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.139861,
+      "remaining": 0.24,
+      "position_delta": 0.0245284
+    },
+    {
+      "leg": 1,
+      "activation": 29.875,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.040339,
+      "remaining": 0.165,
+      "position_delta": 0.0350019
+    },
+    {
+      "leg": 0,
+      "activation": 30.045,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.050642,
+      "remaining": 0.395,
+      "position_delta": 0.00240542
+    },
+    {
+      "leg": 3,
+      "activation": 30.045,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.203474,
+      "remaining": 0.395,
+      "position_delta": 0.00259399
+    },
+    {
+      "leg": 0,
+      "activation": 30.11,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.048062,
+      "remaining": 0.33,
+      "position_delta": 0.0101985
+    },
+    {
+      "leg": 3,
+      "activation": 30.11,
+      "outcome": 4,
+      "reason": "candidate fixed-state constraint violated",
+      "compute_ms": 4.08494,
+      "remaining": 0.33,
+      "position_delta": 0.019955
+    },
+    {
+      "leg": 0,
+      "activation": 30.18,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.041445,
+      "remaining": 0.26,
+      "position_delta": 0.00880615
+    },
+    {
+      "leg": 3,
+      "activation": 30.18,
+      "outcome": 4,
+      "reason": "candidate fixed-state constraint violated",
+      "compute_ms": 4.59493,
+      "remaining": 0.26,
+      "position_delta": 0.0224963
+    },
+    {
+      "leg": 0,
+      "activation": 30.245,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.050169,
+      "remaining": 0.195,
+      "position_delta": 0.0112362
+    },
+    {
+      "leg": 3,
+      "activation": 30.245,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.128862,
+      "remaining": 0.195,
+      "position_delta": 0.011749
+    },
+    {
+      "leg": 0,
+      "activation": 30.32,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.059439,
+      "remaining": 0.12,
+      "position_delta": 0.024
+    },
+    {
+      "leg": 3,
+      "activation": 30.32,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.079823,
+      "remaining": 0.12,
+      "position_delta": 0.0259347
+    },
+    {
+      "leg": 1,
+      "activation": 30.45,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.061843,
+      "remaining": 0.39,
+      "position_delta": 0.00573312
+    },
+    {
+      "leg": 2,
+      "activation": 30.45,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.036085,
+      "remaining": 0.39,
+      "position_delta": 0.00339794
+    },
+    {
+      "leg": 1,
+      "activation": 30.525,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.068053,
+      "remaining": 0.315,
+      "position_delta": 0.0186876
+    },
+    {
+      "leg": 2,
+      "activation": 30.525,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.042219,
+      "remaining": 0.315,
+      "position_delta": 0.0196234
+    },
+    {
+      "leg": 1,
+      "activation": 30.605,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.071436,
+      "remaining": 0.235,
+      "position_delta": 0.0129227
+    },
+    {
+      "leg": 2,
+      "activation": 30.605,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.046324,
+      "remaining": 0.235,
+      "position_delta": 0.015324
+    },
+    {
+      "leg": 1,
+      "activation": 30.685,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.064723,
+      "remaining": 0.155,
+      "position_delta": 0.00784849
+    },
+    {
+      "leg": 2,
+      "activation": 30.685,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.040199,
+      "remaining": 0.155,
+      "position_delta": 0.00966588
+    },
+    {
+      "leg": 0,
+      "activation": 30.845,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.089862,
+      "remaining": 0.395,
+      "position_delta": 0.00335987
+    },
+    {
+      "leg": 3,
+      "activation": 30.845,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.033287,
+      "remaining": 0.395,
+      "position_delta": 0.00245684
+    },
+    {
+      "leg": 0,
+      "activation": 30.94,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.079174,
+      "remaining": 0.3,
+      "position_delta": 0.0110449
+    },
+    {
+      "leg": 3,
+      "activation": 30.94,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.031846,
+      "remaining": 0.3,
+      "position_delta": 0.0131125
+    },
+    {
+      "leg": 0,
+      "activation": 31.005,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.079565,
+      "remaining": 0.235,
+      "position_delta": 0.0100571
+    },
+    {
+      "leg": 3,
+      "activation": 31.005,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.03224,
+      "remaining": 0.235,
+      "position_delta": 0.00840981
+    },
+    {
+      "leg": 0,
+      "activation": 31.105,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.083678,
+      "remaining": 0.135,
+      "position_delta": 0.0217481
+    },
+    {
+      "leg": 3,
+      "activation": 31.105,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.027489,
+      "remaining": 0.135,
+      "position_delta": 0.0183445
+    },
+    {
+      "leg": 2,
+      "activation": 31.275,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.044657,
+      "remaining": 0.365,
+      "position_delta": 0.0076722
+    },
+    {
+      "leg": 2,
+      "activation": 31.37,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.051272,
+      "remaining": 0.27,
+      "position_delta": 0.0107538
+    },
+    {
+      "leg": 2,
+      "activation": 31.455,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.033664,
+      "remaining": 0.185,
+      "position_delta": 0.00967719
+    },
+    {
+      "leg": 3,
+      "activation": 31.65,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.069691,
+      "remaining": 0.39,
+      "position_delta": 0.00249745
+    },
+    {
+      "leg": 3,
+      "activation": 31.72,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.077169,
+      "remaining": 0.32,
+      "position_delta": 0.0112002
+    },
+    {
+      "leg": 3,
+      "activation": 31.785,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.066585,
+      "remaining": 0.255,
+      "position_delta": 0.00781871
+    },
+    {
+      "leg": 3,
+      "activation": 31.86,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.073602,
+      "remaining": 0.18,
+      "position_delta": 0.0132051
+    },
+    {
+      "leg": 2,
+      "activation": 32.045,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.061716,
+      "remaining": 0.395,
+      "position_delta": 0.00186534
+    },
+    {
+      "leg": 2,
+      "activation": 32.115,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.068212,
+      "remaining": 0.325,
+      "position_delta": 0.00958606
+    },
+    {
+      "leg": 2,
+      "activation": 32.205,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.060626,
+      "remaining": 0.235,
+      "position_delta": 0.00628645
+    },
+    {
+      "leg": 2,
+      "activation": 32.27,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.049745,
+      "remaining": 0.17,
+      "position_delta": 0.0110887
+    },
+    {
+      "leg": 3,
+      "activation": 32.46,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.077846,
+      "remaining": 0.38,
+      "position_delta": 0.00262181
+    },
+    {
+      "leg": 3,
+      "activation": 32.53,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.097066,
+      "remaining": 0.31,
+      "position_delta": 0.00999411
+    },
+    {
+      "leg": 3,
+      "activation": 32.595,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.100834,
+      "remaining": 0.245,
+      "position_delta": 0.00942733
+    },
+    {
+      "leg": 2,
+      "activation": 32.88,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.087975,
+      "remaining": 0.36,
+      "position_delta": 0.00502649
+    },
+    {
+      "leg": 2,
+      "activation": 32.96,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.086639,
+      "remaining": 0.28,
+      "position_delta": 0.00692746
+    },
+    {
+      "leg": 2,
+      "activation": 33.045,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.089636,
+      "remaining": 0.195,
+      "position_delta": 0.00684375
+    },
+    {
+      "leg": 2,
+      "activation": 33.66,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.108095,
+      "remaining": 0.38,
+      "position_delta": 0.00253409
+    },
+    {
+      "leg": 2,
+      "activation": 33.745,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.097613,
+      "remaining": 0.295,
+      "position_delta": 0.00983121
+    },
+    {
+      "leg": 2,
+      "activation": 33.825,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.100869,
+      "remaining": 0.215,
+      "position_delta": 0.00828043
+    },
+    {
+      "leg": 2,
+      "activation": 34.475,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.104927,
+      "remaining": 0.365,
+      "position_delta": 0.00414883
+    },
+    {
+      "leg": 2,
+      "activation": 34.55,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.109044,
+      "remaining": 0.29,
+      "position_delta": 0.00750342
+    },
+    {
+      "leg": 2,
+      "activation": 34.625,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.086424,
+      "remaining": 0.215,
+      "position_delta": 0.00761143
+    },
+    {
+      "leg": 2,
+      "activation": 34.71,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.103441,
+      "remaining": 0.13,
+      "position_delta": 0.00672347
+    },
+    {
+      "leg": 2,
+      "activation": 35.25,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.095117,
+      "remaining": 0.39,
+      "position_delta": 0.000875153
+    },
+    {
+      "leg": 2,
+      "activation": 35.325,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.095408,
+      "remaining": 0.315,
+      "position_delta": 0.00522234
+    },
+    {
+      "leg": 2,
+      "activation": 35.395,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.084842,
+      "remaining": 0.245,
+      "position_delta": 0.00800626
+    },
+    {
+      "leg": 2,
+      "activation": 35.47,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.094397,
+      "remaining": 0.17,
+      "position_delta": 0.0080743
+    },
+    {
+      "leg": 2,
+      "activation": 36.06,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.112553,
+      "remaining": 0.38,
+      "position_delta": 0.00193397
+    },
+    {
+      "leg": 2,
+      "activation": 36.14,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.10992,
+      "remaining": 0.3,
+      "position_delta": 0.00643627
+    },
+    {
+      "leg": 2,
+      "activation": 36.22,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.101937,
+      "remaining": 0.22,
+      "position_delta": 0.00941183
+    },
+    {
+      "leg": 2,
+      "activation": 37.655,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.098045,
+      "remaining": 0.385,
+      "position_delta": 0.0016667
+    },
+    {
+      "leg": 2,
+      "activation": 37.73,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.088112,
+      "remaining": 0.31,
+      "position_delta": 0.00880921
+    },
+    {
+      "leg": 2,
+      "activation": 37.8,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.112076,
+      "remaining": 0.24,
+      "position_delta": 0.0117572
+    },
+    {
+      "leg": 2,
+      "activation": 37.87,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.101284,
+      "remaining": 0.17,
+      "position_delta": 0.00775661
+    },
+    {
+      "leg": 2,
+      "activation": 40.84,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.102423,
+      "remaining": 0.4,
+      "position_delta": 0.000151425
+    },
+    {
+      "leg": 2,
+      "activation": 40.91,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.116164,
+      "remaining": 0.33,
+      "position_delta": 0.00465449
+    },
+    {
+      "leg": 2,
+      "activation": 40.985,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.105241,
+      "remaining": 0.255,
+      "position_delta": 0.0079983
+    },
+    {
+      "leg": 2,
+      "activation": 41.055,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.102408,
+      "remaining": 0.185,
+      "position_delta": 0.00706496
+    },
+    {
+      "leg": 2,
+      "activation": 42.45,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.102808,
+      "remaining": 0.39,
+      "position_delta": 0.000707882
+    },
+    {
+      "leg": 2,
+      "activation": 42.515,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.095095,
+      "remaining": 0.325,
+      "position_delta": 0.00488628
+    },
+    {
+      "leg": 2,
+      "activation": 42.585,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.111343,
+      "remaining": 0.255,
+      "position_delta": 0.00859003
+    },
+    {
+      "leg": 2,
+      "activation": 42.66,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.111336,
+      "remaining": 0.18,
+      "position_delta": 0.00726593
+    },
+    {
+      "leg": 2,
+      "activation": 43.245,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.096528,
+      "remaining": 0.395,
+      "position_delta": 0.00028665
+    },
+    {
+      "leg": 2,
+      "activation": 43.315,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.095051,
+      "remaining": 0.325,
+      "position_delta": 0.00516623
+    },
+    {
+      "leg": 2,
+      "activation": 43.385,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.102041,
+      "remaining": 0.255,
+      "position_delta": 0.00848597
+    },
+    {
+      "leg": 2,
+      "activation": 43.455,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.095647,
+      "remaining": 0.185,
+      "position_delta": 0.00704278
+    },
+    {
+      "leg": 2,
+      "activation": 44.04,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.102035,
+      "remaining": 0.4,
+      "position_delta": 0.000154341
+    },
+    {
+      "leg": 2,
+      "activation": 44.115,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.100755,
+      "remaining": 0.325,
+      "position_delta": 0.00493691
+    },
+    {
+      "leg": 2,
+      "activation": 44.185,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.117086,
+      "remaining": 0.255,
+      "position_delta": 0.00779267
+    },
+    {
+      "leg": 2,
+      "activation": 44.26,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.103886,
+      "remaining": 0.18,
+      "position_delta": 0.00698092
+    },
+    {
+      "leg": 2,
+      "activation": 44.87,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.096227,
+      "remaining": 0.37,
+      "position_delta": 0.00288152
+    },
+    {
+      "leg": 2,
+      "activation": 44.935,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.100864,
+      "remaining": 0.305,
+      "position_delta": 0.00592555
+    },
+    {
+      "leg": 2,
+      "activation": 45.005,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.106259,
+      "remaining": 0.235,
+      "position_delta": 0.0078181
+    },
+    {
+      "leg": 2,
+      "activation": 45.07,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.123126,
+      "remaining": 0.17,
+      "position_delta": 0.00479827
+    },
+    {
+      "leg": 2,
+      "activation": 45.655,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.11441,
+      "remaining": 0.385,
+      "position_delta": 0.00136945
+    },
+    {
+      "leg": 2,
+      "activation": 45.725,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.117022,
+      "remaining": 0.315,
+      "position_delta": 0.00541216
+    },
+    {
+      "leg": 2,
+      "activation": 45.795,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.106723,
+      "remaining": 0.245,
+      "position_delta": 0.00806361
+    },
+    {
+      "leg": 2,
+      "activation": 45.865,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.109933,
+      "remaining": 0.175,
+      "position_delta": 0.00668193
+    },
+    {
+      "leg": 2,
+      "activation": 46.465,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.102716,
+      "remaining": 0.375,
+      "position_delta": 0.00285735
+    },
+    {
+      "leg": 2,
+      "activation": 46.535,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.091343,
+      "remaining": 0.305,
+      "position_delta": 0.00604306
+    },
+    {
+      "leg": 2,
+      "activation": 46.605,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.105597,
+      "remaining": 0.235,
+      "position_delta": 0.00815142
+    },
+    {
+      "leg": 2,
+      "activation": 46.68,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.110855,
+      "remaining": 0.16,
+      "position_delta": 0.00470621
+    },
+    {
+      "leg": 2,
+      "activation": 47.25,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.13112,
+      "remaining": 0.39,
+      "position_delta": 0.00081394
+    },
+    {
+      "leg": 2,
+      "activation": 47.325,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.100467,
+      "remaining": 0.315,
+      "position_delta": 0.0060018
+    },
+    {
+      "leg": 2,
+      "activation": 47.39,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.112025,
+      "remaining": 0.25,
+      "position_delta": 0.00892526
+    },
+    {
+      "leg": 2,
+      "activation": 47.465,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.116475,
+      "remaining": 0.175,
+      "position_delta": 0.00666021
+    }
+  ],
+  "applied": [],
+  "applied_envelopes": []
+}

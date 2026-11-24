@@ -11,6 +11,8 @@
 #include <string>
 #include <vector>
 #include <utility>
+#include <memory>
+#include <stdexcept>
 
 #include "grid_map_sdf/SignedDistanceField.hpp"
 #include "grid_map_sdf/distance_transform/dt.hpp"
@@ -145,7 +147,7 @@ namespace grid_map
                       Eigen::Dynamic,
                       Eigen::Dynamic>& data) const
     {
-        image<uchar>* input = new image<uchar>(data.rows(), data.cols(), true);
+        auto input = std::make_unique<image<uchar>>(data.rows(), data.cols(), true);
 
         for (int y = 0; y < input->height(); y++)
         {
@@ -156,7 +158,7 @@ namespace grid_map
         }
 
         // Compute dt.
-        image<float>* out = dt(input);
+        std::unique_ptr<image<float>> out(dt(input.get()));
 
         Matrix result(data.rows(), data.cols());
 
@@ -169,6 +171,70 @@ namespace grid_map
             }
         }
         return result;
+    }
+
+    SignedDistanceField::DistanceModel SignedDistanceField::getContinuousDistanceModel(const Position3& position) const
+    {
+        std::lock_guard<std::mutex> lock(sdfMutex_);
+        if (!position.allFinite()) throw std::invalid_argument("SDF query must be finite.");
+        if (data_.empty()) return {maxDistance_,Vector3::Zero()};
+        const int counts[3]={size_.x(),size_.y(),static_cast<int>(data_.size())};
+        const Vector3 index((size_.x()-1)*.5-(position.x()-position_.x())/resolution_,
+                            (size_.y()-1)*.5-(position.y()-position_.y())/resolution_,
+                            (position.z()-zIndexStartHeight_)/resolution_);
+        int first[3];
+        Eigen::Vector4d weights[3],derivatives[3];
+        for(int axis=0;axis<3;++axis) {
+            // Continue edge differences linearly. Explicit linear weights avoid
+            // cancellation of cubic terms for queries far outside the field.
+            if (counts[axis] == 1) {
+                first[axis] = 0;
+                weights[axis] << 0, 1, 0, 0;
+                derivatives[axis].setZero();
+                continue;
+            }
+            first[axis] = static_cast<int>(std::floor(std::clamp(index[axis], 0.0, double(counts[axis] - 2))));
+            const double t = index[axis] - first[axis], t2 = t*t, t3 = t2*t;
+            if (index[axis] < 0 || index[axis] > counts[axis] - 1) {
+                weights[axis] << 0, 1-t, t, 0;
+                derivatives[axis] << 0, -1, 1, 0;
+            } else {
+                weights[axis] << -.5*t+t2-.5*t3, 1-2.5*t2+1.5*t3,
+                                  .5*t+2*t2-1.5*t3, -.5*t2+.5*t3;
+                derivatives[axis] << -.5+2*t-1.5*t2, -5*t+4.5*t2,
+                                      .5+4*t-4.5*t2, -t+1.5*t2;
+            }
+        }
+        const auto sample=[&](int x,int y,int z) {
+            int indices[3][2];double coefficients[3][2];
+            const int requested[3]={x,y,z};
+            for(int axis=0;axis<3;++axis) {
+                const int count=counts[axis],p=requested[axis];
+                indices[axis][0]=std::clamp(p,0,count-1);
+                indices[axis][1]=indices[axis][0];
+                coefficients[axis][0]=1;coefficients[axis][1]=0;
+                if(count>1 && (p<0 || p>=count)) {
+                    indices[axis][1]=p<0?1:count-2;
+                    const int offset=p<0?-p:p-count+1;
+                    coefficients[axis][0]=1+offset;coefficients[axis][1]=-offset;
+                }
+            }
+            double value=0;
+            for(int i=0;i<2;++i) for(int j=0;j<2;++j) for(int k=0;k<2;++k)
+                value+=coefficients[0][i]*coefficients[1][j]*coefficients[2][k]*
+                    data_[indices[2][k]](indices[0][i],indices[1][j]);
+            return value;
+        };
+        DistanceModel model{0,Vector3::Zero()};
+        for(int i=0;i<4;++i) for(int j=0;j<4;++j) for(int k=0;k<4;++k) {
+            const double d=sample(first[0]+i-1,first[1]+j-1,first[2]+k-1);
+            model.distance+=d*weights[0][i]*weights[1][j]*weights[2][k];
+            model.gradient.x()+=d*derivatives[0][i]*weights[1][j]*weights[2][k];
+            model.gradient.y()+=d*weights[0][i]*derivatives[1][j]*weights[2][k];
+            model.gradient.z()+=d*weights[0][i]*weights[1][j]*derivatives[2][k];
+        }
+        model.gradient= model.gradient.cwiseProduct(Vector3(-1,-1,1))/resolution_;
+        return model;
     }
 
     double SignedDistanceField::getDistanceAt(const Position3& position) const

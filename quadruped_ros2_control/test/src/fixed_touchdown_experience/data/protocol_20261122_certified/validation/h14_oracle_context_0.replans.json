@@ -1,0 +1,60 @@
+{
+  "decisions": [
+    {
+      "leg": 0,
+      "activation": 23.63,
+      "outcome": 4,
+      "reason": "candidate fixed-state constraint violated: derivative2 correction_interval=[-0.024933,-0.00667661]",
+      "compute_ms": 5.23196,
+      "remaining": 0.375,
+      "position_delta": 0.00762074
+    },
+    {
+      "leg": 0,
+      "activation": 23.73,
+      "outcome": 4,
+      "reason": "candidate fixed-state constraint violated: corridor phase=[0.3125,0.3125] normal=[ -0.999803 -0.0198464          0] correction_interval=[-1e+20,-0.0100294]",
+      "compute_ms": 6.3058,
+      "remaining": 0.275,
+      "position_delta": 0.0274436
+    },
+    {
+      "leg": 0,
+      "activation": 23.835,
+      "outcome": 3,
+      "reason": "state outside correction gate: dp=0.068129 dv=0.922338",
+      "compute_ms": 0.165261,
+      "remaining": 0.17,
+      "position_delta": 0.0681293
+    },
+    {
+      "leg": 1,
+      "activation": 24.01,
+      "outcome": 4,
+      "reason": "candidate fixed-state constraint violated: derivative2 correction_interval=[0.0063693,0.0356606]",
+      "compute_ms": 4.95177,
+      "remaining": 0.395,
+      "position_delta": 0.0346004
+    },
+    {
+      "leg": 1,
+      "activation": 24.12,
+      "outcome": 4,
+      "reason": "candidate fixed-state constraint violated: corridor phase=[0.2875,0.3125] normal=[0 1 0] correction_interval=[-1e+20,-0.00198619]",
+      "compute_ms": 6.5159,
+      "remaining": 0.285,
+      "position_delta": 0.0216532
+    },
+    {
+      "leg": 1,
+      "activation": 24.26,
+      "outcome": 3,
+      "reason": "state outside correction gate: dp=0.089907 dv=1.080364",
+      "compute_ms": 0.113441,
+      "remaining": 0.145,
+      "position_delta": 0.0899074
+    }
+  ],
+  "applied": [],
+  "applied_envelopes": []
+}

@@ -127,6 +127,8 @@ namespace ocs2::legged_robot {
         void setTerrainInterface(std::shared_ptr<TerrainInterface> terrainInterface);
         using Workspace = std::function<Eigen::Vector2d(size_t, double, const Eigen::Vector3d&)>;
         void setWorkspace(Workspace workspace) { workspace_ = std::move(workspace); }
+        using LegClearance = std::function<LegClearanceResult(size_t, double, const Eigen::Vector3d&)>;
+        void setLegClearance(LegClearance clearance) { legClearance_ = std::move(clearance); }
         bool isTerrainPlanningEnabled() const { return config_.useTerrainPlanning; }
         const Config& getConfig() const { return config_; }
         bool isOnlineReplanningEnabled() const { return replanner_.config().enabled; }
@@ -226,6 +228,7 @@ namespace ocs2::legged_robot {
                                              const std::vector<size_t> &phaseIDsStock);
         static scalar_t swingTrajectoryScaling(scalar_t startTime, scalar_t finalTime, scalar_t swingTimeScale);
         Workspace workspace_;
+        LegClearance legClearance_;
         const Config config_;
         const size_t numFeet_;
         std::array<std::atomic<double>, 4> rejectedSwingEnd_{};

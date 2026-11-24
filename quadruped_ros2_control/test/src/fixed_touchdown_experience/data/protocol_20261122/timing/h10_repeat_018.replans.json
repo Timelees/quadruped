@@ -1,0 +1,15 @@
+{
+  "decisions": [
+    {
+      "leg": 0,
+      "activation": 9.155,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.290231,
+      "remaining": 0.39,
+      "position_delta": 0.164008
+    }
+  ],
+  "applied": [],
+  "applied_envelopes": []
+}

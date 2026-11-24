@@ -1,0 +1,682 @@
+[
+  {
+    "index": 0,
+    "activation": 0.02,
+    "qp_status": 0,
+    "lp_status": 0,
+    "geometry_only": 0,
+    "derivatives_only": 0
+  },
+  {
+    "index": 1,
+    "activation": 0.02,
+    "qp_status": 0,
+    "lp_status": 0,
+    "geometry_only": 0,
+    "derivatives_only": 0
+  },
+  {
+    "index": 2,
+    "activation": 0.02,
+    "qp_status": 0,
+    "lp_status": 0,
+    "geometry_only": 0,
+    "derivatives_only": 0
+  },
+  {
+    "index": 3,
+    "activation": 0.02,
+    "qp_status": 0,
+    "lp_status": 0,
+    "geometry_only": 0,
+    "derivatives_only": 0
+  },
+  {
+    "index": 4,
+    "activation": 0.04,
+    "qp_status": 0,
+    "lp_status": 0,
+    "geometry_only": 0,
+    "derivatives_only": 0
+  },
+  {
+    "index": 5,
+    "activation": 0.04,
+    "qp_status": 0,
+    "lp_status": 0,
+    "geometry_only": 0,
+    "derivatives_only": 0
+  },
+  {
+    "index": 6,
+    "activation": 0.04,
+    "qp_status": 0,
+    "lp_status": 0,
+    "geometry_only": 0,
+    "derivatives_only": 0
+  },
+  {
+    "index": 7,
+    "activation": 0.04,
+    "qp_status": 0,
+    "lp_status": 0,
+    "geometry_only": 0,
+    "derivatives_only": 0
+  },
+  {
+    "index": 8,
+    "activation": 0.06,
+    "qp_status": 0,
+    "lp_status": 0,
+    "geometry_only": 0,
+    "derivatives_only": 0
+  },
+  {
+    "index": 9,
+    "activation": 0.06,
+    "qp_status": 0,
+    "lp_status": 0,
+    "geometry_only": 0,
+    "derivatives_only": 0
+  },
+  {
+    "index": 10,
+    "activation": 0.06,
+    "qp_status": 0,
+    "lp_status": 0,
+    "geometry_only": 0,
+    "derivatives_only": 0
+  },
+  {
+    "index": 11,
+    "activation": 0.06,
+    "qp_status": 0,
+    "lp_status": 0,
+    "geometry_only": 0,
+    "derivatives_only": 0
+  },
+  {
+    "index": 12,
+    "activation": 0.08,
+    "qp_status": 0,
+    "lp_status": 0,
+    "geometry_only": 0,
+    "derivatives_only": 0
+  },
+  {
+    "index": 13,
+    "activation": 0.08,
+    "qp_status": 0,
+    "lp_status": 0,
+    "geometry_only": 0,
+    "derivatives_only": 0
+  },
+  {
+    "index": 14,
+    "activation": 0.08,
+    "qp_status": 0,
+    "lp_status": 0,
+    "geometry_only": 0,
+    "derivatives_only": 0
+  },
+  {
+    "index": 15,
+    "activation": 0.08,
+    "qp_status": 0,
+    "lp_status": 0,
+    "geometry_only": 0,
+    "derivatives_only": 0
+  },
+  {
+    "index": 16,
+    "activation": 0.1,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 0,
+    "derivatives_only": 0
+  },
+  {
+    "index": 17,
+    "activation": 0.1,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 0,
+    "derivatives_only": 0
+  },
+  {
+    "index": 18,
+    "activation": 0.1,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 0,
+    "derivatives_only": 0
+  },
+  {
+    "index": 19,
+    "activation": 0.1,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 0,
+    "derivatives_only": 0
+  },
+  {
+    "index": 20,
+    "activation": 0.12,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 2,
+    "derivatives_only": 0
+  },
+  {
+    "index": 21,
+    "activation": 0.12,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 2,
+    "derivatives_only": 0
+  },
+  {
+    "index": 22,
+    "activation": 0.12,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 2,
+    "derivatives_only": 0
+  },
+  {
+    "index": 23,
+    "activation": 0.12,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 2,
+    "derivatives_only": 0
+  },
+  {
+    "index": 24,
+    "activation": 0.14,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 2,
+    "derivatives_only": 0
+  },
+  {
+    "index": 25,
+    "activation": 0.14,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 2,
+    "derivatives_only": 0
+  },
+  {
+    "index": 26,
+    "activation": 0.14,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 2,
+    "derivatives_only": 0
+  },
+  {
+    "index": 27,
+    "activation": 0.14,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 2,
+    "derivatives_only": 0
+  },
+  {
+    "index": 28,
+    "activation": 0.02,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 0,
+    "derivatives_only": 0
+  },
+  {
+    "index": 29,
+    "activation": 0.02,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 0,
+    "derivatives_only": 0
+  },
+  {
+    "index": 30,
+    "activation": 0.02,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 0,
+    "derivatives_only": 0
+  },
+  {
+    "index": 31,
+    "activation": 0.02,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 0,
+    "derivatives_only": 0
+  },
+  {
+    "index": 32,
+    "activation": 0.04,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 0,
+    "derivatives_only": 0
+  },
+  {
+    "index": 33,
+    "activation": 0.04,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 0,
+    "derivatives_only": 0
+  },
+  {
+    "index": 34,
+    "activation": 0.04,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 0,
+    "derivatives_only": 0
+  },
+  {
+    "index": 35,
+    "activation": 0.04,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 0,
+    "derivatives_only": 0
+  },
+  {
+    "index": 36,
+    "activation": 0.06,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 0,
+    "derivatives_only": 0
+  },
+  {
+    "index": 37,
+    "activation": 0.06,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 0,
+    "derivatives_only": 0
+  },
+  {
+    "index": 38,
+    "activation": 0.06,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 0,
+    "derivatives_only": 0
+  },
+  {
+    "index": 39,
+    "activation": 0.06,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 0,
+    "derivatives_only": 0
+  },
+  {
+    "index": 40,
+    "activation": 0.08,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 0,
+    "derivatives_only": 0
+  },
+  {
+    "index": 41,
+    "activation": 0.08,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 0,
+    "derivatives_only": 0
+  },
+  {
+    "index": 42,
+    "activation": 0.08,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 0,
+    "derivatives_only": 0
+  },
+  {
+    "index": 43,
+    "activation": 0.08,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 0,
+    "derivatives_only": 0
+  },
+  {
+    "index": 44,
+    "activation": 0.1,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 0,
+    "derivatives_only": 0
+  },
+  {
+    "index": 45,
+    "activation": 0.1,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 0,
+    "derivatives_only": 0
+  },
+  {
+    "index": 46,
+    "activation": 0.1,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 0,
+    "derivatives_only": 0
+  },
+  {
+    "index": 47,
+    "activation": 0.1,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 0,
+    "derivatives_only": 0
+  },
+  {
+    "index": 48,
+    "activation": 0.12,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 2,
+    "derivatives_only": 0
+  },
+  {
+    "index": 49,
+    "activation": 0.12,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 2,
+    "derivatives_only": 0
+  },
+  {
+    "index": 50,
+    "activation": 0.12,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 2,
+    "derivatives_only": 0
+  },
+  {
+    "index": 51,
+    "activation": 0.12,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 2,
+    "derivatives_only": 0
+  },
+  {
+    "index": 52,
+    "activation": 0.14,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 2,
+    "derivatives_only": 0
+  },
+  {
+    "index": 53,
+    "activation": 0.14,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 2,
+    "derivatives_only": 0
+  },
+  {
+    "index": 54,
+    "activation": 0.14,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 2,
+    "derivatives_only": 0
+  },
+  {
+    "index": 55,
+    "activation": 0.14,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 2,
+    "derivatives_only": 0
+  },
+  {
+    "index": 56,
+    "activation": 0.02,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 2,
+    "derivatives_only": 2
+  },
+  {
+    "index": 57,
+    "activation": 0.02,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 2,
+    "derivatives_only": 2
+  },
+  {
+    "index": 58,
+    "activation": 0.02,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 2,
+    "derivatives_only": 2
+  },
+  {
+    "index": 59,
+    "activation": 0.02,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 2,
+    "derivatives_only": 2
+  },
+  {
+    "index": 60,
+    "activation": 0.04,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 2,
+    "derivatives_only": 2
+  },
+  {
+    "index": 61,
+    "activation": 0.04,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 2,
+    "derivatives_only": 2
+  },
+  {
+    "index": 62,
+    "activation": 0.04,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 2,
+    "derivatives_only": 2
+  },
+  {
+    "index": 63,
+    "activation": 0.04,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 2,
+    "derivatives_only": 2
+  },
+  {
+    "index": 64,
+    "activation": 0.06,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 2,
+    "derivatives_only": 2
+  },
+  {
+    "index": 65,
+    "activation": 0.06,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 2,
+    "derivatives_only": 2
+  },
+  {
+    "index": 66,
+    "activation": 0.06,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 2,
+    "derivatives_only": 2
+  },
+  {
+    "index": 67,
+    "activation": 0.06,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 2,
+    "derivatives_only": 2
+  },
+  {
+    "index": 68,
+    "activation": 0.08,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 2,
+    "derivatives_only": 2
+  },
+  {
+    "index": 69,
+    "activation": 0.08,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 2,
+    "derivatives_only": 2
+  },
+  {
+    "index": 70,
+    "activation": 0.08,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 2,
+    "derivatives_only": 2
+  },
+  {
+    "index": 71,
+    "activation": 0.08,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 2,
+    "derivatives_only": 2
+  },
+  {
+    "index": 72,
+    "activation": 0.1,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 2,
+    "derivatives_only": 2
+  },
+  {
+    "index": 73,
+    "activation": 0.1,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 2,
+    "derivatives_only": 2
+  },
+  {
+    "index": 74,
+    "activation": 0.1,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 2,
+    "derivatives_only": 2
+  },
+  {
+    "index": 75,
+    "activation": 0.1,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 2,
+    "derivatives_only": 2
+  },
+  {
+    "index": 76,
+    "activation": 0.12,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 2,
+    "derivatives_only": 2
+  },
+  {
+    "index": 77,
+    "activation": 0.12,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 2,
+    "derivatives_only": 2
+  },
+  {
+    "index": 78,
+    "activation": 0.12,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 2,
+    "derivatives_only": 2
+  },
+  {
+    "index": 79,
+    "activation": 0.12,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 2,
+    "derivatives_only": 2
+  },
+  {
+    "index": 80,
+    "activation": 0.14,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 2,
+    "derivatives_only": 2
+  },
+  {
+    "index": 81,
+    "activation": 0.14,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 2,
+    "derivatives_only": 2
+  },
+  {
+    "index": 82,
+    "activation": 0.14,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 2,
+    "derivatives_only": 2
+  },
+  {
+    "index": 83,
+    "activation": 0.14,
+    "qp_status": 37,
+    "lp_status": 2,
+    "geometry_only": 2,
+    "derivatives_only": 2
+  },
+  {
+    "index": 84,
+    "activation": 0.1,
+    "qp_status": 36,
+    "lp_status": 2,
+    "geometry_only": 2,
+    "derivatives_only": 0
+  }
+]

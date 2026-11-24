@@ -31,6 +31,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <ctime>
 #include <iostream>
 #include <memory>
+#include <random>
 
 #include <gtest/gtest.h>
 
@@ -513,4 +514,38 @@ TEST_F(TrajectorySpreadingTest, anymal_test) {
 
   const std::pair<ocs2::scalar_t, ocs2::scalar_t> period{1.4, 2.4};
   const auto status = checkResults({eventTimes, modeSequence}, {updatedEventTimes, updatedModeSequence}, period);
+}
+
+TEST(TrajectorySpreadingStopTest, truncated_backward_sources_remain_alive) {
+  std::mt19937 rng(43);
+  for (int trial=0;trial<1000;++trial) {
+    ocs2::ModeSchedule oldSchedule,newSchedule;
+    for (double t:{0.,.4,.8,1.2,1.6,2.}) {
+      oldSchedule.eventTimes.push_back(t);
+      newSchedule.eventTimes.push_back(t+double(rng()%50)/100.);
+    }
+    for (int i=0;i<7;++i) {
+      oldSchedule.modeSequence.push_back(i%2 ? 6:9);
+      newSchedule.modeSequence.push_back(i%2 ? 6:9);
+    }
+    for (int i=rng()%7;i<7;++i) newSchedule.modeSequence[i]=15;
+    for (size_t i=1;i<newSchedule.modeSequence.size();) {
+      if (newSchedule.modeSequence[i]==newSchedule.modeSequence[i-1]) {
+        newSchedule.modeSequence.erase(newSchedule.modeSequence.begin()+i);
+        newSchedule.eventTimes.erase(newSchedule.eventTimes.begin()+i-1);
+      } else ++i;
+    }
+    ocs2::scalar_array_t times;
+    for (int i=0;i<=100;++i) times.push_back(.3+.01*i);
+    ocs2::vector_array_t states(times.size(),ocs2::vector_t::Ones(10));
+    ocs2::TrajectorySpreading spreading;
+    spreading.set(oldSchedule,newSchedule,times);
+    spreading.adjustTrajectory(states);
+    spreading.adjustTimeTrajectory(times);
+    ASSERT_EQ(states.size(),times.size());
+    for (const auto& state:states) {
+      ASSERT_EQ(state.size(),10);
+      EXPECT_TRUE(state.isOnes());
+    }
+  }
 }

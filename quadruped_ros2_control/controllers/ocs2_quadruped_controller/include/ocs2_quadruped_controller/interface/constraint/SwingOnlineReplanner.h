@@ -95,6 +95,15 @@ class SwingOnlineReplanner {
    public:
     explicit SwingOnlineReplanner(SwingReplanConfig config = {});
 
+    // Select obstacle faces around the state-matched XY curve, since the
+    // subsequent QP can change only Z. Returned cell phases and hull mappings
+    // still refer to the executing reference and original swing clock.
+    TerrainSafetyCorridor buildStateMatchedCorridor(const TerrainInterface& terrain,
+        const BSpline& oldReference, const CorridorConfig& geometry, int subdivisions,
+        TerrainMapTiming map, double swingStart, double activation, double end,
+        const Eigen::Vector3d& position, const Eigen::Vector3d& velocity,
+        const Eigen::Vector3d& acceleration) const;
+
     // oldReference must cover [activation, end] and is the reference currently
     // being executed. swingStart is that reference's lift-off time: the corridor's
     // cell phases are normalized to [swingStart, end], not to the activation

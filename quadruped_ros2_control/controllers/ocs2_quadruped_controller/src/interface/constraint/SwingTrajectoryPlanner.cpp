@@ -31,6 +31,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <boost/property_tree/ptree.hpp>
 
 #include "ocs2_quadruped_controller/interface/constraint/SwingTrajectoryPlanner.h"
+#include "ocs2_quadruped_controller/interface/constraint/SwingCollisionCertifier.h"
 
 #include <algorithm>
 #include <cmath>
@@ -119,6 +120,19 @@ namespace ocs2::legged_robot {
 
         BSpline createStanceHeightBSpline(scalar_t height) {
             return createHeightBSpline(Eigen::VectorXd::Constant(kStanceHeightControlPoints, height), 0.0, 1.0);
+        }
+
+        bool clearLegReference(const SwingTrajectoryPlanner::LegClearance& clearance,size_t leg,
+                               const BSpline& curve,double start,double end,int intervals) {
+            if (!clearance) return true;
+            try {
+                for (int i=0;i<=intervals;++i) {
+                    const double time=start+(end-start)*i/intervals;
+                    const auto sample=clearance(leg,time,curve.getPosition(time));
+                    if (!sample.observed || !std::isfinite(sample.distance) || sample.distance < -1e-4) return false;
+                }
+            } catch (const std::runtime_error&) { return false; }
+            return true;
         }
 
     } // namespace
@@ -224,6 +238,11 @@ namespace ocs2::legged_robot {
             return reject("activation_state");
         result.corridor = certifyReference(swing.reference, swing.start, swing.end, now, map);
         if (!result.corridor.valid) return reject("activation_geometry");
+        // The tracking corridor covers only the noncontact interval. A changed
+        // descent must also clear every obstacle all the way to fixed touchdown.
+        if (SwingCollisionCertifier(map.terrain, config_.terrainQpConfig.collisionCheck)
+                .check(swing.reference, config_.footRadius).status != CollisionStatus::ProvenSafe)
+            return reject("activation_full_geometry");
         try {
             const auto target = swing.reference.getPosition(swing.end);
             if (std::abs(map.terrain->getHeight(target.x(),target.y())-target.z()) >
@@ -486,6 +505,16 @@ namespace ocs2::legged_robot {
                         if (!terrainCorridorEnds_[j].empty() && terrainCorridorEnds_[j].back()==swingFinalTime) {
                             terrainCorridors_[j].back() = certifyReference(*frozen, swingStartTime, swingFinalTime,
                                 initTime, TerrainSnapshot{terrainInterface_, mapTiming_});
+                            auto& corridor=terrainCorridors_[j].back();
+                            // A new foot-only certificate must not bypass calf
+                            // screening when the body prediction or map changes.
+                            // guardrail: bounded sampled check on the remaining
+                            // motion; admitted replacements still use 41 points.
+                            if (corridor.valid && !clearLegReference(legClearance_,j,*frozen,
+                                std::max(initTime,swingStartTime),swingFinalTime,8)) {
+                                corridor.valid=false;
+                                corridor.failureReason="Executing calf collision or unavailable IK/terrain.";
+                            }
                         }
                         // Section 4.4: the executing swing may be replaced by a
                         // state-corrected candidate when the admission check passes.
@@ -508,6 +537,7 @@ namespace ocs2::legged_robot {
                     // execution allowance, so the profile the QP is asked to
                     // certify is not already on the constraint surface.
                     scalar_t adaptiveSwingHeight = config_.swingHeight;
+                    bool raisedObstacle=false;
                     if (terrainInterface_ && swingFinalTime >= initTime && swingStartTime <= finalTime) {
                         const Eigen::Vector3d& liftOffPos = liftOffPositionSequence[j].at(p);
                         const Eigen::Vector3d& touchDownPos = touchDownPositionSequence[j].at(p);
@@ -527,6 +557,8 @@ namespace ocs2::legged_robot {
                             }
                         }
                         const double baseHeight = maxHeightSequence[j][p];
+                        raisedObstacle=maxTerrainHeight>
+                            std::min(liftOffHeightSequence[j][p],touchDownHeightSequence[j][p])+0.045;
                         // Foot-centre height that clears the obstacle's crest:
                         // crest + foot sphere radius is the geometric contact
                         // point, then the QP corridor (clearance + tracking
@@ -539,17 +571,28 @@ namespace ocs2::legged_robot {
                         if (targetPeak > baseHeight + adaptiveSwingHeight) {
                             adaptiveSwingHeight = targetPeak - baseHeight;
                             // Cap the lift so a corrupted map cell cannot ask for a
-                            // stride the leg cannot track (~0.16 m above the
-                            // support surface is a comfortable Cyberdog swing).
-                            adaptiveSwingHeight = std::min(adaptiveSwingHeight, 0.16);
+                            // stride the leg cannot track. Increased from 0.16m to
+                            // 0.22m to allow crossing 12-14cm obstacles.
+                            adaptiveSwingHeight = std::min(adaptiveSwingHeight, 0.22);
                         }
                     }
-                    const scalar_t midHeight = maxHeightSequence[j][p] + scaling * adaptiveSwingHeight;
+                    scalar_t midHeight = maxHeightSequence[j][p] + scaling * adaptiveSwingHeight;
+                    double referenceCeiling=std::numeric_limits<double>::infinity();
+                    if (workspace_ && (raisedObstacle ||
+                        std::abs(liftOffHeightSequence[j][p]-touchDownHeightSequence[j][p])>.02)) {
+                        Eigen::Vector3d midpoint=.5*(liftOffPositionSequence[j].at(p)+touchDownPositionSequence[j].at(p));
+                        midpoint.z()=midHeight;
+                        const auto bounds=workspace_(j,.5*(swingStartTime+swingFinalTime),midpoint);
+                        if (bounds.allFinite() && bounds[0]<=bounds[1]) {
+                            referenceCeiling=bounds[1];
+                            midHeight=std::clamp(midHeight,bounds[0],bounds[1]);
+                        }
+                    }
                     BSpline referenceSpline = createSwingHeightBSpline(
                         swingStartTime, swingFinalTime,
-                        liftOffHeightSequence[j][p], scaling * config_.liftOffVelocity,
+                        liftOffHeightSequence[j][p], 0.0,
                         midHeight,
-                        touchDownHeightSequence[j][p], scaling * config_.touchDownVelocity);
+                        touchDownHeightSequence[j][p], 0.0);
 
                     // Terrain mode tracks XYZ, including when the QP is unavailable.
                     // Insert the midpoint knot into the quintic smoothstep's Bezier
@@ -559,7 +602,33 @@ namespace ocs2::legged_robot {
                     const Eigen::Vector3d& touchDownPosition = touchDownPositionSequence[j].at(p);
                     const Eigen::VectorXd progress =
                         (Eigen::VectorXd(kSwingHeightControlPoints) << 0, 0, 0, 0.5, 1, 1, 1).finished();
-                    const Eigen::MatrixXd referenceControls = referenceSpline.getControlPoints();
+                    Eigen::MatrixXd referenceControls = referenceSpline.getControlPoints();
+                    // Unequal contact heights move the apex away from mid-swing.
+                    // Bound the curve's Bernstein envelope, not its free B-spline
+                    // control (whose height is greater than the actual apex).
+                    if (std::isfinite(referenceCeiling)) {
+                        double upper=referenceControls(3,2);
+                        for (const auto& span:extractPolynomialSegments(referenceSpline)) {
+                            std::vector<PolynomialSegment> pieces{span};
+                            for (int split=0;split<3;++split) {
+                                std::vector<PolynomialSegment> halves;
+                                for (const auto& piece:pieces) {
+                                    auto pair=piece.bisect();
+                                    halves.push_back(std::move(pair.first));
+                                    halves.push_back(std::move(pair.second));
+                                }
+                                pieces=std::move(halves);
+                            }
+                            for (const auto& piece:pieces) for (int row=0;row<piece.bezierMap.rows();++row) {
+                                const double weight=piece.bezierMap(row,3);
+                                if (weight<=1e-12) continue;
+                                const double other=piece.bezierMap.row(row).dot(referenceControls.col(2))-
+                                    weight*referenceControls(3,2);
+                                upper=std::min(upper,(referenceCeiling-other)/weight);
+                            }
+                        }
+                        referenceControls(3,2)=upper;
+                    }
                     referenceSpline.setControlPoints(
                         Eigen::VectorXd::Constant(kSwingHeightControlPoints, liftOffPosition.x()) +
                             progress * (touchDownPosition.x() - liftOffPosition.x()),
@@ -577,11 +646,42 @@ namespace ocs2::legged_robot {
                     liftOff.z() = liftOffHeightSequence[j][p];
                     touchDown.z() = touchDownHeightSequence[j][p];
                     const auto optimizationStart = std::chrono::steady_clock::now();
-                    const auto optimized = swingTrajectoryQpOptimizer_->optimizeSwingTrajectory(
-                        referenceSpline, swingStartTime, swingFinalTime, liftOff, touchDown,
+                    const auto optimize=[&](const BSpline& seed) {
+                        return swingTrajectoryQpOptimizer_->optimizeSwingTrajectory(
+                        seed, swingStartTime, swingFinalTime, liftOff, touchDown,
                         workspace_ ? SwingTrajectoryQpOptimizer::HeightBounds([&, j](double t, const Eigen::Vector3d& position) {
                             return workspace_(j, t, position);
-                        }) : SwingTrajectoryQpOptimizer::HeightBounds{}, mapTiming_);
+                        }) : SwingTrajectoryQpOptimizer::HeightBounds{}, mapTiming_,
+                        legClearance_ ? SwingTrajectoryQpOptimizer::CollisionClearance(
+                            [&, j](double t, const Eigen::Vector3d& p) { return legClearance_(j,t,p); }) :
+                            SwingTrajectoryQpOptimizer::CollisionClearance{});
+                    };
+                    auto optimized=optimize(referenceSpline);
+                    auto footFeasibleFallback=optimized.footFeasibleFallback;
+                    if (!optimized.valid() && (raisedObstacle || std::abs(liftOff.z()-touchDown.z())>.02)) {
+                        // A riser can make the rounded seed's fixed XY timing
+                        // infeasible. Try lifting before transfer in the SAME
+                        // constrained minimum-total-jerk problem. This seed is
+                        // never published when optimization fails.
+                        constexpr int count=11;
+                        BSpline seed(5);
+                        seed.setKnots(seed.generateKnots(count,swingStartTime,swingFinalTime));
+                        Eigen::VectorXd z=Eigen::VectorXd::Zero(count);
+                        z.head<3>().setConstant(liftOff.z());
+                        z.tail<3>().setConstant(touchDown.z());
+                        seed.setControlPoints(Eigen::VectorXd::Zero(count),Eigen::VectorXd::Zero(count),z);
+                        const auto basis=seed.generateSplineBasis(
+                            Eigen::VectorXd::Constant(1,.5*(swingStartTime+swingFinalTime)));
+                        const double top=std::min(referenceCeiling,
+                            (midHeight-basis.row(0).dot(z))/basis.block(0,3,1,count-6).sum());
+                        z.segment(3,count-6).setConstant(top);
+                        const Eigen::VectorXd transfer=(Eigen::VectorXd(count)<<0,0,0,0,0,.5,1,1,1,1,1).finished();
+                        seed.setControlPoints(
+                            Eigen::VectorXd::Constant(count,liftOff.x())+transfer*(touchDown.x()-liftOff.x()),
+                            Eigen::VectorXd::Constant(count,liftOff.y())+transfer*(touchDown.y()-liftOff.y()),z);
+                        optimized=optimize(seed);
+                        if (!footFeasibleFallback) footFeasibleFallback=optimized.footFeasibleFallback;
+                    }
                     if (config_.terrainQpConfig.verbose) {
                         std::cerr << "Swing planning ms=" << std::chrono::duration<double, std::milli>(
                             std::chrono::steady_clock::now() - optimizationStart).count()
@@ -606,19 +706,64 @@ namespace ocs2::legged_robot {
                     terrainCorridorEnds_[j].push_back(swingFinalTime);
                     if (!optimized.valid()) {
                         // guardrail: QP infeasible or output certification failed.
-                        // Fall back to the reference spline rather than aborting the
-                        // controller. The nominal XYZ reference remains available;
-                        // it is a fallback, not a collision-certified trajectory.
+                        // Retain a foot-feasible QP curve when whole-leg checks
+                        // fail; only use the original seed when that QP failed.
+                        // This continuation has no whole-leg safety certificate.
                         if (config_.terrainQpConfig.verbose) {
                             std::cerr << "Swing terrain-QP fallback for leg " << j
                                       << " at " << std::to_string(initTime) << " in ["
                                       << std::to_string(swingStartTime) << ", "
                                       << std::to_string(swingFinalTime) << "].\n";
                         }
-                        feetHeightTrajectories_[j].push_back(referenceSpline);
-                        terrainCorridors_[j].back() = certifyReference(referenceSpline,
+                        const BSpline* continuation=&referenceSpline;
+                        if (footFeasibleFallback) for (int sample=1;sample<40;++sample) {
+                            const double phase=sample/40.;
+                            const double t=swingStartTime+(swingFinalTime-swingStartTime)*phase;
+                            const double s=2*std::min(phase,1-phase);
+                            const double envelope=s*s*s*(10+s*(-15+6*s));
+                            const double radius=config_.footRadius+config_.terrainQpConfig.trackingMargin*envelope;
+                            Eigen::Vector3d centre=referenceSpline.getPosition(t);
+                            centre.z()+=config_.footRadius;
+                            const auto pad=Eigen::Vector2d::Constant(radius).eval();
+                            try {
+                                auto prisms=terrainInterface_->getCollisionPrisms(centre.head<2>()-pad,centre.head<2>()+pad);
+                                prisms.erase(std::remove_if(prisms.begin(),prisms.end(),
+                                    [](const auto& prism) { return !std::isfinite(prism.height); }),prisms.end());
+                                // Match the foot QP's C2 treatment of a measured
+                                // support/map residual; it is not a raised bar.
+                                const auto& support=phase<=.5 ? liftOffPosition:touchDownPosition;
+                                for (auto& prism:prisms) {
+                                    const double distance=(prism.minXY-support.head<2>())
+                                        .cwiseMax(support.head<2>()-prism.maxXY).cwiseMax(0.0).norm();
+                                    if (distance<=config_.footRadius && std::abs(prism.height-support.z())<=.005)
+                                        prism.height-=std::max(0.0,prism.height-support.z())*(1-envelope);
+                                }
+                                // All queried columns can be unobserved. Then
+                                // there is no known collision witness to test;
+                                // the separate certificate still rejects unknown.
+                                if (!prisms.empty() &&
+                                    capsuleTerrainClearance(prisms,centre,centre,radius)<-1e-4) {
+                                    continuation=footFeasibleFallback.get();
+                                    break;
+                                }
+                            } catch (const TerrainUnavailable&) {
+                                // Unknown is never certified. This check only
+                                // replaces a seed with a known collision witness.
+                            }
+                        }
+                        const BSpline& fallback=*continuation;
+                        feetHeightTrajectories_[j].push_back(fallback);
+                        terrainCorridors_[j].back() = certifyReference(fallback,
                             swingStartTime, swingFinalTime, swingStartTime,
                             TerrainSnapshot{terrainInterface_, mapTiming_});
+                        if (terrainCorridors_[j].back().valid) {
+                            // A foot-only hull certificate must not promote a
+                            // fallback whose calf geometry was rejected.
+                            if (!clearLegReference(legClearance_,j,fallback,swingStartTime,swingFinalTime,40)) {
+                                terrainCorridors_[j].back().valid=false;
+                                terrainCorridors_[j].back().failureReason="Fallback calf collision or unavailable IK/terrain.";
+                            }
+                        }
                         if (config_.terrainQpConfig.verbose) {
                             std::cerr << "Swing fallback certified=" << terrainCorridors_[j].back().valid
                                       << " reason=" << terrainCorridors_[j].back().failureReason << '\n';
@@ -715,37 +860,13 @@ namespace ocs2::legged_robot {
         const Eigen::Vector3d acceleration = footAcceleration[leg];
         // Always re-read the synchronized terrain snapshot. An executing swing's
         // previous map certificate must not silently become a new-map certificate.
-        const double referenceStart = executing.getKnots()[0];
-        BSpline normalized = executing;
-        normalized.setKnots(((executing.getKnots().array() - referenceStart) /
-                             (swingFinalTime - referenceStart)).matrix());
-        auto corridorConfig = config_.terrainQpConfig.corridorConfig;
-        corridorConfig.contactPhase = 0.0;
-        const double lower = std::max(phase, contactPhase);
-        const double upper = 1.0-contactPhase;
-        const double localLower = std::max(0.0, (swingStartTime+lower*(swingFinalTime-swingStartTime)-referenceStart)/
-            (swingFinalTime-referenceStart));
-        const double localUpper = (swingStartTime+upper*(swingFinalTime-swingStartTime)-referenceStart)/
-            (swingFinalTime-referenceStart);
-        auto corridor = buildTerrainSafetyCorridor(*terrainInterface_, normalized,
-            corridorConfig, config_.terrainQpConfig.subdivisionsPerSpan, HullBasis::Minvo, mapTiming_, swingFinalTime,
-            localLower, localUpper);
-        for (auto& cell : corridor.cells) {
-            cell.start = (referenceStart - swingStartTime + cell.start * (swingFinalTime - referenceStart)) /
-                         (swingFinalTime - swingStartTime);
-            cell.end = (referenceStart - swingStartTime + cell.end * (swingFinalTime - referenceStart)) /
-                       (swingFinalTime - swingStartTime);
-        }
-        std::vector<CorridorPolytope> noncontact;
-        for (auto& cell : corridor.cells) {
-            if (cell.end <= contactPhase || cell.start >= 1.0-contactPhase) continue;
-            cell.start = std::max(cell.start, contactPhase);
-            cell.end = std::min(cell.end, 1.0-contactPhase);
-            noncontact.push_back(std::move(cell));
-        }
-        corridor.cells = std::move(noncontact);
-        corridor.start = lower; corridor.end = upper;
-        corridor.valid = corridor.valid && !corridor.cells.empty();
+        const double delay = activating ? 0.0 : cfg.activationDelay;
+        const double activation = initTime + delay;
+        auto corridor = replanner_.buildStateMatchedCorridor(*terrainInterface_, executing,
+            config_.terrainQpConfig.corridorConfig, config_.terrainQpConfig.subdivisionsPerSpan,
+            mapTiming_, swingStartTime, activation, swingFinalTime,
+            footPosition[leg] + delay*footVelocity[leg] + 0.5*delay*delay*acceleration,
+            footVelocity[leg] + delay*acceleration, acceleration);
         // Current map must still support the ORIGINAL touchdown target. Do not
         // silently redirect it to the latest foothold selector's target.
         if (corridor.valid) {
@@ -762,8 +883,6 @@ namespace ocs2::legged_robot {
                 return executing;
             }
         }
-        const double delay = activating ? 0.0 : cfg.activationDelay;
-        const double activation = initTime + delay;
         auto predictionConfig = cfg;
         // Eq. (34), including input/model mismatch in disturbanceBound.
         predictionConfig.positionUncertainty += delay * cfg.velocityUncertainty +
@@ -808,6 +927,12 @@ namespace ocs2::legged_robot {
                 replanner_.revokeAdmission(decision.outcome);
             }
         }
+        if (decision.admitted() && !clearLegReference(legClearance_,leg,decision.candidate,
+                                                     activation,swingFinalTime,40)) {
+            decision.outcome=SwingReplanOutcome::RejectedCandidate;
+            decision.reason="candidate calf collision or unavailable IK/terrain";
+            replanner_.revokeAdmission(decision.outcome);
+        }
         if (decision.admitted() && workspace_) {
             // The existing workspace API is sampled IK; do not label it a hull certificate.
             for (int i = 0; i <= 20; ++i) {
@@ -821,6 +946,13 @@ namespace ocs2::legged_robot {
                     break;
                 }
             }
+        }
+        if (decision.admitted() &&
+            SwingCollisionCertifier(terrainInterface_, config_.terrainQpConfig.collisionCheck)
+                .check(decision.candidate, config_.footRadius).status != CollisionStatus::ProvenSafe) {
+            decision.outcome = SwingReplanOutcome::RejectedCandidate;
+            decision.reason = "complete remaining curve not collision-certified";
+            replanner_.revokeAdmission(decision.outcome);
         }
         if (config_.terrainQpConfig.verbose) {
             std::cerr << "Swing replan leg=" << leg << " activation=" << initTime
@@ -1011,6 +1143,10 @@ namespace ocs2::legged_robot {
         loadOptional(config.terrainQpConfig.calfLength, "terrainCalfLength");
         loadOptional(config.terrainQpConfig.calfSlope, "terrainCalfSlope");
         loadOptional(config.terrainQpConfig.calfSamples, "terrainCalfSamples");
+        loadOptional(config.terrainQpConfig.enableShinSweepConstraint, "terrainShinCollisionEnabled");
+        loadOptional(config.terrainQpConfig.shinRadius, "terrainShinRadius");
+        loadOptional(config.terrainQpConfig.kneeRadius, "terrainKneeRadius");
+        loadOptional(config.terrainQpConfig.shinClearanceMargin, "terrainShinClearance");
         loadOptional(config.terrainQpConfig.maxCorrection, "terrainMaxCorrection");
         loadOptional(config.terrainQpConfig.maxVelocity, "terrainMaxVelocity");
         loadOptional(config.terrainQpConfig.maxAcceleration, "terrainMaxAcceleration");
@@ -1090,6 +1226,7 @@ namespace ocs2::legged_robot {
         loadOptional(corridor.lateralExtent, "corridorLateralExtent");
         loadOptional(corridor.longitudinalExtent, "corridorLongitudinalExtent");
         loadOptional(corridor.verticalExtent, "corridorVerticalExtent");
+        loadOptional(corridor.maxHeight, "corridorMaxHeight");
         loadOptional(corridor.mapMargin, "corridorMapMargin");
         loadOptional(corridor.heightError, "corridorHeightError");
         loadOptional(corridor.terrainRiseRate, "corridorTerrainRiseRate");

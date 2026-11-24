@@ -128,7 +128,7 @@ PYTHONNOUSERSITE=1 MPLCONFIGDIR=/tmp/minvo-matplotlib /usr/bin/python3 \
 
 本机系统 Matplotlib 的 3D 扩展与用户级 Matplotlib 版本不同，上述命令使用现成系统 NumPy/Matplotlib；脚本用标准库读 CSV，没有 Python 样条实现。`--data`、`--result` 可改输入/输出路径。
 
-`result/<scene>_overview.png/svg` 按参考资料排列三维高程、XZ 碰撞侧视、XY 俯视；`*_swings_hulls.png/svg` 左侧各自轨迹及包络，右侧是同一 MINVO 曲线、同一分段的两类包络和控制点；`*_collision_detail.png/svg` 是碰撞局部图；`*_kinematics.png/svg` 给出一段 z/v/a。图片使用中文标注，优先选择宋体；本机没有微软宋体，使用思源宋体。可用 `--font /绝对路径/simsun.ttc` 指定宋体；SVG 保留文字而非转为路径。包络面积指标输出到 `data/hull_metrics.csv`。绘图中的包络是原始多项式段，QP 使用细分段，独立认证还可自适应细分，不能把粗段凸包相交直接解释为实际碰撞。
+`result/<scene>_overview_a.png/svg` 单独输出三维高程与足端轨迹，`result/<scene>_overview_b.png/svg` 单独输出 XZ 碰撞侧视图，不再生成 XY 俯视图或合并 overview；`*_swings_hulls.png/svg` 左侧各自轨迹及包络，右侧是同一 MINVO 曲线、同一分段的两类包络和控制点；`*_collision_detail.png/svg` 是碰撞局部图；`*_kinematics.png/svg` 给出一段 z/v/a。上述图片的标题、坐标轴、图例和色标均使用英文，默认使用 DejaVu Serif。可用 `--font /绝对路径/font.ttf` 指定字体；SVG 保留文字而非转为路径。包络面积指标输出到 `data/hull_metrics.csv`。绘图中的包络是原始多项式段，QP 使用细分段，独立认证还可自适应细分，不能把粗段凸包相交直接解释为实际碰撞。
 
 所有结果来自合成高程输入和生产模块，不声称是点云融合、Gazebo 或实机日志。MINVO 的紧致性必须按同曲线同分段比较，本包不强行保证每条曲线的 MINVO 投影面积更小。
 

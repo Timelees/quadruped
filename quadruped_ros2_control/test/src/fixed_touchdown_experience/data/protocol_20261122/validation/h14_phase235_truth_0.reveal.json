@@ -1,0 +1,29 @@
+[
+  {
+    "event": "mask_applied",
+    "ros_time": 1.75,
+    "modified_cells": 3960
+  },
+  {
+    "event": "map_released",
+    "map_stamp": 24.553,
+    "received_ros_time": 24.906,
+    "preparation_wall_s": 0.00635630600299919
+  },
+  {
+    "event": "trigger",
+    "ros_time": 24.906,
+    "controller_time": 23.464999999999616,
+    "leg": 1,
+    "liftoff": 23.384999999999632,
+    "liftoff_foot_x": -1.1030982235745874,
+    "observed_phase": 0.1999999999999602,
+    "base_x": -0.9589396014568988,
+    "swing_duration_s": 0.4,
+    "foot_x": -1.1651523781735094,
+    "foot_z": 0.09275230357582621,
+    "forecast_crossing": true,
+    "barrier_x": -1.2,
+    "barrier_width": 0.03
+  }
+]

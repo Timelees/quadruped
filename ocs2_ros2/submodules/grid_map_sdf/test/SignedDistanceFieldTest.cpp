@@ -8,12 +8,74 @@
 
 #include <gtest/gtest.h>
 #include <math.h>
+#include <malloc.h>
 
 #include "grid_map_core/GridMap.hpp"
 #include "grid_map_sdf/SignedDistanceField.hpp"
 
 using namespace std;  // NOLINT
 using namespace grid_map;  // NOLINT
+
+TEST(SignedDistanceField, DistanceModelContinuity)
+{
+  GridMap map({"layer"});map.setGeometry(Length(1,1),.0625);
+  map["layer"].setZero();
+  SignedDistanceField sdf;sdf.calculateSignedDistanceField(map,"layer",.3);
+  // A non-affine field exposes the jump between independently extrapolated
+  // nearest-voxel planes. MPC's local cost must be the derivative of its value.
+  auto& data=sdf.getData();
+  for (size_t k=0;k<data.size();++k) for(int i=0;i<map.getSize().x();++i) for(int j=0;j<map.getSize().y();++j)
+    data[k](i,j)=.0003*i*i*i+.007*j+.02*k;
+  const Position3 boundary(0,.071,.121);
+  const Position3 delta(1e-8,0,0);
+  EXPECT_NEAR(sdf.getContinuousDistanceModel(boundary-delta).distance,
+              sdf.getContinuousDistanceModel(boundary+delta).distance,1e-6);
+  EXPECT_LT((sdf.getContinuousDistanceModel(boundary-delta).gradient-
+             sdf.getContinuousDistanceModel(boundary+delta).gradient).norm(),1e-5);
+  for(int axis=0;axis<3;++axis) {
+    Position3 eps=Position3::Zero();eps[axis]=1e-6;
+    EXPECT_NEAR((sdf.getContinuousDistanceModel(boundary+eps).distance-
+                 sdf.getContinuousDistanceModel(boundary-eps).distance)/2e-6,
+                 sdf.getContinuousDistanceModel(boundary).gradient[axis],1e-7);
+  }
+  const Position3 knot(.03125, -.03125, .125);
+  for (int axis=0;axis<3;++axis) {
+    Position3 delta=Position3::Zero();delta[axis]=1e-8;
+    const auto left=sdf.getContinuousDistanceModel(knot-delta);
+    const auto right=sdf.getContinuousDistanceModel(knot+delta);
+    EXPECT_NEAR(left.distance,right.distance,1e-6);
+    EXPECT_LT((left.gradient-right.gradient).norm(),1e-5);
+  }
+  // GridMap stores elevations at cell centres, half a cell from the map edge.
+  for(size_t k=0;k<data.size();++k) for(int i=0;i<map.getSize().x();++i) for(int j=0;j<map.getSize().y();++j) {
+    Position xy;map.getPosition(Index(i,j),xy);
+    data[k](i,j)=.125+.25*xy.x()-.5*xy.y()+.03125*k;
+  }
+  for (const auto& p:{Position3(.071,-.123,.121),Position3(.1,.2,.5),Position3(.1,.2,50)}) {
+    const auto model=sdf.getContinuousDistanceModel(p);
+    EXPECT_NEAR(model.distance,.125+.25*p.x()-.5*p.y()+.5*p.z(),1e-7);
+    EXPECT_TRUE(model.gradient.isApprox(Vector3(.25,-.5,.5),1e-5));
+  }
+}
+
+#if defined(__GLIBC__)
+TEST(SignedDistanceField, RepeatedBuildReleasesTransformImages)
+{
+  GridMap map({"layer"});
+  map.setGeometry(Length(0.8, 0.8), 0.02);
+  map["layer"].setConstant(0.0);
+  SignedDistanceField sdf;
+  for (int i=0;i<8;++i) sdf.calculateSignedDistanceField(map,"layer",0.1);
+  const auto used=[]() { const auto heap=mallinfo2();return heap.uordblks+heap.hblkhd; };
+  const auto before=used();
+  for (int i=0;i<64;++i) sdf.calculateSignedDistanceField(map,"layer",0.1);
+  const auto after=used();
+  // Same-sized fields reuse their storage. The old unowned input/output images
+  // leaked several MiB here; leave ample room for allocator bookkeeping.
+  EXPECT_LT(after,before+1024*1024);
+  EXPECT_NEAR(sdf.getDistanceAt(Position3(0,0,.06)),.06,1e-6);
+}
+#endif
 
 TEST(SignedDistanceField, SwapCompletedFields)
 {

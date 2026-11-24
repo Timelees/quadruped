@@ -61,7 +61,8 @@ struct FilterLinesearch {
 
   /** Compute total constraint violation */
   static scalar_t totalConstraintViolation(const PerformanceIndex& performance) {
-    return std::sqrt(performance.dynamicsViolationSSE + performance.equalityConstraintsSSE);
+    return std::sqrt(performance.dynamicsViolationSSE + performance.equalityConstraintsSSE +
+                     performance.inequalityConstraintsSSE);
   }
 };
 

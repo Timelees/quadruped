@@ -1,0 +1,186 @@
+{
+  "decisions": [
+    {
+      "leg": 0,
+      "activation": 23.685,
+      "outcome": 4,
+      "reason": "candidate fixed-state constraint violated: derivative2 correction_interval=[-0.024373,-0.00611661]",
+      "compute_ms": 5.36266,
+      "remaining": 0.375,
+      "position_delta": 0.00651139
+    },
+    {
+      "leg": 0,
+      "activation": 23.78,
+      "outcome": 4,
+      "reason": "candidate fixed-state constraint violated: corridor phase=[0.3,0.3125] normal=[ -0.999916 -0.0129625          0] correction_interval=[-1e+20,-0.00236399]",
+      "compute_ms": 5.70707,
+      "remaining": 0.28,
+      "position_delta": 0.0246136
+    },
+    {
+      "leg": 0,
+      "activation": 23.87,
+      "outcome": 4,
+      "reason": "candidate fixed-state constraint violated: corridor phase=[0.525,0.5625] normal=[-0 -1 -0] correction_interval=[-1e+20,-0.000941062]",
+      "compute_ms": 6.23109,
+      "remaining": 0.19,
+      "position_delta": 0.0217825
+    },
+    {
+      "leg": 1,
+      "activation": 24.105,
+      "outcome": 4,
+      "reason": "candidate fixed-state constraint violated: corridor phase=[0.25,0.3125] normal=[-1 -0 -0] correction_interval=[-1e+20,-0.00234549]",
+      "compute_ms": 5.0694,
+      "remaining": 0.355,
+      "position_delta": 0.0141898
+    },
+    {
+      "leg": 1,
+      "activation": 24.195,
+      "outcome": 3,
+      "reason": "state outside correction gate: dp=0.048317 dv=1.167951",
+      "compute_ms": 0.204132,
+      "remaining": 0.265,
+      "position_delta": 0.0483168
+    },
+    {
+      "leg": 1,
+      "activation": 24.9,
+      "outcome": 3,
+      "reason": "state outside correction gate: dp=0.010018 dv=0.534123",
+      "compute_ms": 0.207686,
+      "remaining": 0.36,
+      "position_delta": 0.0100176
+    },
+    {
+      "leg": 2,
+      "activation": 24.9,
+      "outcome": 3,
+      "reason": "state outside correction gate: dp=0.018838 dv=0.519019",
+      "compute_ms": 0.701526,
+      "remaining": 0.36,
+      "position_delta": 0.0188376
+    },
+    {
+      "leg": 1,
+      "activation": 24.985,
+      "outcome": 3,
+      "reason": "state outside correction gate: dp=0.076266 dv=1.154057",
+      "compute_ms": 0.227689,
+      "remaining": 0.275,
+      "position_delta": 0.076266
+    },
+    {
+      "leg": 2,
+      "activation": 24.985,
+      "outcome": 3,
+      "reason": "state outside correction gate: dp=0.042649 dv=0.375743",
+      "compute_ms": 0.658788,
+      "remaining": 0.275,
+      "position_delta": 0.0426489
+    },
+    {
+      "leg": 2,
+      "activation": 25.07,
+      "outcome": 3,
+      "reason": "state outside correction gate: dp=0.047026 dv=0.182405",
+      "compute_ms": 0.424789,
+      "remaining": 0.19,
+      "position_delta": 0.0470262
+    },
+    {
+      "leg": 1,
+      "activation": 25.67,
+      "outcome": 3,
+      "reason": "state outside correction gate: dp=0.067139 dv=0.414106",
+      "compute_ms": 0.295869,
+      "remaining": 0.39,
+      "position_delta": 0.0671391
+    },
+    {
+      "leg": 2,
+      "activation": 25.67,
+      "outcome": 3,
+      "reason": "state outside correction gate: dp=0.091857 dv=0.381758",
+      "compute_ms": 0.284869,
+      "remaining": 0.39,
+      "position_delta": 0.0918574
+    },
+    {
+      "leg": 1,
+      "activation": 25.765,
+      "outcome": 3,
+      "reason": "state outside correction gate: dp=0.073697 dv=1.092362",
+      "compute_ms": 0.294822,
+      "remaining": 0.295,
+      "position_delta": 0.073697
+    },
+    {
+      "leg": 2,
+      "activation": 25.765,
+      "outcome": 3,
+      "reason": "state outside correction gate: dp=0.118976 dv=1.473569",
+      "compute_ms": 0.279631,
+      "remaining": 0.295,
+      "position_delta": 0.118976
+    },
+    {
+      "leg": 2,
+      "activation": 25.855,
+      "outcome": 3,
+      "reason": "state outside correction gate: dp=0.165528 dv=0.954331",
+      "compute_ms": 0.215101,
+      "remaining": 0.205,
+      "position_delta": 0.165528
+    },
+    {
+      "leg": 3,
+      "activation": 26.1,
+      "outcome": 3,
+      "reason": "state outside correction gate: dp=0.051717 dv=0.567414",
+      "compute_ms": 0.319727,
+      "remaining": 0.36,
+      "position_delta": 0.0517168
+    },
+    {
+      "leg": 3,
+      "activation": 26.21,
+      "outcome": 3,
+      "reason": "state outside correction gate: dp=0.091525 dv=0.275868",
+      "compute_ms": 0.318867,
+      "remaining": 0.25,
+      "position_delta": 0.0915254
+    },
+    {
+      "leg": 3,
+      "activation": 26.3,
+      "outcome": 3,
+      "reason": "state outside correction gate: dp=0.079343 dv=0.696652",
+      "compute_ms": 0.159498,
+      "remaining": 0.16,
+      "position_delta": 0.0793432
+    },
+    {
+      "leg": 0,
+      "activation": 26.9,
+      "outcome": 3,
+      "reason": "state outside correction gate: dp=0.245995 dv=1.466740",
+      "compute_ms": 0.267554,
+      "remaining": 0.36,
+      "position_delta": 0.245995
+    },
+    {
+      "leg": 3,
+      "activation": 26.9,
+      "outcome": 3,
+      "reason": "state outside correction gate: dp=0.307683 dv=2.450464",
+      "compute_ms": 0.29282,
+      "remaining": 0.36,
+      "position_delta": 0.307683
+    }
+  ],
+  "applied": [],
+  "applied_envelopes": []
+}

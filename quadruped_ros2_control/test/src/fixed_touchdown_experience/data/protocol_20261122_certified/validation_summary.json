@@ -1,0 +1,141 @@
+{
+  "runs": [
+    {
+      "run": "h12_default_0",
+      "result": "destination_not_stable",
+      "completed_obstacle_passes": 0,
+      "replan_applied": 0,
+      "oracle_visible_from_start": false,
+      "reasons": {
+        "Unknown terrain interpolation patch.": 33,
+        "candidate fixed-state constraint violated": 5
+      },
+      "map_events": []
+    },
+    {
+      "run": "h12_oracle_context_0",
+      "result": "fell",
+      "completed_obstacle_passes": 0,
+      "replan_applied": 0,
+      "oracle_visible_from_start": true,
+      "reasons": {
+        "candidate fixed-state constraint violated: derivative2 correction_interval=[-0.024373,-0.00611661]": 1,
+        "candidate fixed-state constraint violated: corridor phase=[0.3,0.3125] normal=[ -0.999916 -0.0129625          0] correction_interval=[-1e+20,-0.00236399]": 1,
+        "candidate fixed-state constraint violated: corridor phase=[0.525,0.5625] normal=[-0 -1 -0] correction_interval=[-1e+20,-0.000941062]": 1,
+        "candidate fixed-state constraint violated: corridor phase=[0.25,0.3125] normal=[-1 -0 -0] correction_interval=[-1e+20,-0.00234549]": 1,
+        "state outside correction gate: dp=0.048317 dv=1.167951": 1,
+        "state outside correction gate: dp=0.010018 dv=0.534123": 1,
+        "state outside correction gate: dp=0.018838 dv=0.519019": 1,
+        "state outside correction gate: dp=0.076266 dv=1.154057": 1,
+        "state outside correction gate: dp=0.042649 dv=0.375743": 1,
+        "state outside correction gate: dp=0.047026 dv=0.182405": 1,
+        "state outside correction gate: dp=0.067139 dv=0.414106": 1,
+        "state outside correction gate: dp=0.091857 dv=0.381758": 1,
+        "state outside correction gate: dp=0.073697 dv=1.092362": 1,
+        "state outside correction gate: dp=0.118976 dv=1.473569": 1,
+        "state outside correction gate: dp=0.165528 dv=0.954331": 1,
+        "state outside correction gate: dp=0.051717 dv=0.567414": 1,
+        "state outside correction gate: dp=0.091525 dv=0.275868": 1,
+        "state outside correction gate: dp=0.079343 dv=0.696652": 1,
+        "state outside correction gate: dp=0.245995 dv=1.466740": 1,
+        "state outside correction gate: dp=0.307683 dv=2.450464": 1
+      },
+      "map_events": [
+        {
+          "event": "map_released",
+          "map_stamp": 1.057,
+          "received_ros_time": null,
+          "preparation_wall_s": 0.005480096995597705
+        }
+      ]
+    },
+    {
+      "run": "h12_oracle_initial_0",
+      "result": "fell",
+      "completed_obstacle_passes": 0,
+      "replan_applied": 0,
+      "oracle_visible_from_start": true,
+      "reasons": {
+        "candidate fixed-state constraint violated: corridor correction_interval=[-1e+20,-0.00108211]": 1,
+        "candidate fixed-state constraint violated: corridor correction_interval=[-1e+20,-0.00125631]": 1,
+        "candidate fixed-state constraint violated: corridor correction_interval=[-1e+20,-0.0231224]": 1,
+        "candidate QP failed: Initial QP could not be solved due to infeasibility! (variables=50, rows=430, iterations=48)": 1,
+        "state outside correction gate: dp=0.026696 dv=0.418822": 1,
+        "state outside correction gate: dp=0.094950 dv=1.266085": 1,
+        "state outside correction gate: dp=0.028724 dv=0.970914": 1,
+        "state outside correction gate: dp=0.088816 dv=0.723375": 1,
+        "state outside correction gate: dp=0.119604 dv=2.630132": 1
+      },
+      "map_events": [
+        {
+          "event": "map_released",
+          "map_stamp": 0.7270000000000001,
+          "received_ros_time": 0.8660000000000001,
+          "preparation_wall_s": 0.004950530012138188
+        }
+      ]
+    },
+    {
+      "run": "h14_default_0",
+      "result": "fell",
+      "completed_obstacle_passes": 0,
+      "replan_applied": 0,
+      "oracle_visible_from_start": false,
+      "reasons": {
+        "candidate fixed-state constraint violated": 2,
+        "state outside correction gate": 5
+      },
+      "map_events": []
+    },
+    {
+      "run": "h14_oracle_context_0",
+      "result": "fell",
+      "completed_obstacle_passes": 0,
+      "replan_applied": 0,
+      "oracle_visible_from_start": true,
+      "reasons": {
+        "candidate fixed-state constraint violated: derivative2 correction_interval=[-0.024933,-0.00667661]": 1,
+        "candidate fixed-state constraint violated: corridor phase=[0.3125,0.3125] normal=[ -0.999803 -0.0198464          0] correction_interval=[-1e+20,-0.0100294]": 1,
+        "state outside correction gate: dp=0.068129 dv=0.922338": 1,
+        "candidate fixed-state constraint violated: derivative2 correction_interval=[0.0063693,0.0356606]": 1,
+        "candidate fixed-state constraint violated: corridor phase=[0.2875,0.3125] normal=[0 1 0] correction_interval=[-1e+20,-0.00198619]": 1,
+        "state outside correction gate: dp=0.089907 dv=1.080364": 1
+      },
+      "map_events": [
+        {
+          "event": "map_released",
+          "map_stamp": 1.486,
+          "received_ros_time": 1.601,
+          "preparation_wall_s": 0.0053129110019654036
+        }
+      ]
+    },
+    {
+      "run": "h14_oracle_initial_0",
+      "result": "fell",
+      "completed_obstacle_passes": 0,
+      "replan_applied": 0,
+      "oracle_visible_from_start": true,
+      "reasons": {
+        "candidate fixed-state constraint violated: corridor correction_interval=[-1e+20,-0.000270437]": 1,
+        "candidate fixed-state constraint violated: corridor correction_interval=[-1e+20,-0.00553612]": 1,
+        "candidate fixed-state constraint violated: corridor correction_interval=[-1e+20,-0.0141683]": 1,
+        "state outside correction gate: dp=0.024649 dv=1.208861": 1,
+        "candidate QP failed: Initial QP could not be solved due to infeasibility! (variables=50, rows=430, iterations=51)": 1,
+        "state outside correction gate: dp=0.021728 dv=0.414409": 1,
+        "state outside correction gate: dp=0.063045 dv=1.126624": 1,
+        "state outside correction gate: dp=0.097816 dv=1.450217": 1,
+        "state outside correction gate: dp=0.233523 dv=1.260732": 1
+      },
+      "map_events": [
+        {
+          "event": "map_released",
+          "map_stamp": 1.8490000000000002,
+          "received_ros_time": 1.981,
+          "preparation_wall_s": 0.0058308460138505325
+        }
+      ]
+    }
+  ],
+  "statement": "Descriptive diagnostics only; variants with oracle maps are not perception validation. Separate binary manifests per run."
+}

@@ -1,0 +1,22 @@
+[
+  {
+    "leg_pass": true,
+    "leg": 0,
+    "activation": 33.11,
+    "actual_time": 33.125,
+    "delay_s": 0.0,
+    "position_error_m": 0.0,
+    "velocity_error_mps": 4.09766e-14,
+    "reason": "accepted"
+  },
+  {
+    "leg_pass": true,
+    "leg": 3,
+    "activation": 33.11,
+    "actual_time": 33.125,
+    "delay_s": 0.0,
+    "position_error_m": 2.22045e-16,
+    "velocity_error_mps": 1.05152e-14,
+    "reason": "accepted"
+  }
+]

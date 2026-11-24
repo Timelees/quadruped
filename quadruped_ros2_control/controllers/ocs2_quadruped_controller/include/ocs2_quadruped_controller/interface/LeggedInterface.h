@@ -64,6 +64,7 @@ namespace ocs2::legged_robot
         }
 
     protected:
+        std::string model_cache_root_;
         void setupModel(const std::string& task_file, const std::string& urdf_file,
                         const std::string& reference_file);
 

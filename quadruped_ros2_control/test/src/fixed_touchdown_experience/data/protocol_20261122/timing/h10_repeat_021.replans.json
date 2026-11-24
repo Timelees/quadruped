@@ -1,0 +1,141 @@
+{
+  "decisions": [
+    {
+      "leg": 1,
+      "activation": 21.66,
+      "outcome": 1,
+      "reason": "",
+      "compute_ms": 6.11702,
+      "remaining": 0.395,
+      "position_delta": 0.00216844
+    },
+    {
+      "leg": 1,
+      "activation": 21.75,
+      "outcome": 4,
+      "reason": "candidate fixed-state constraint violated",
+      "compute_ms": 2.60308,
+      "remaining": 0.305,
+      "position_delta": 0.0106469
+    },
+    {
+      "leg": 0,
+      "activation": 22.07,
+      "outcome": 4,
+      "reason": "candidate fixed-state constraint violated",
+      "compute_ms": 3.5326,
+      "remaining": 0.385,
+      "position_delta": 0.00496083
+    },
+    {
+      "leg": 0,
+      "activation": 22.15,
+      "outcome": 4,
+      "reason": "candidate fixed-state constraint violated",
+      "compute_ms": 4.2698,
+      "remaining": 0.305,
+      "position_delta": 0.0221315
+    },
+    {
+      "leg": 0,
+      "activation": 22.23,
+      "outcome": 4,
+      "reason": "candidate fixed-state constraint violated",
+      "compute_ms": 4.13879,
+      "remaining": 0.225,
+      "position_delta": 0.0225331
+    },
+    {
+      "leg": 0,
+      "activation": 22.295,
+      "outcome": 4,
+      "reason": "candidate fixed-state constraint violated",
+      "compute_ms": 5.92467,
+      "remaining": 0.16,
+      "position_delta": 0.0152774
+    },
+    {
+      "leg": 1,
+      "activation": 22.475,
+      "outcome": 4,
+      "reason": "candidate QP failed: Initial QP could not be solved due to infeasibility! (variables=50, rows=430, iterations=39)",
+      "compute_ms": 8.20716,
+      "remaining": 0.38,
+      "position_delta": 0.00551085
+    },
+    {
+      "leg": 1,
+      "activation": 22.57,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.094857,
+      "remaining": 0.285,
+      "position_delta": 0.032792
+    },
+    {
+      "leg": 1,
+      "activation": 22.655,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.060729,
+      "remaining": 0.2,
+      "position_delta": 0.0956619
+    },
+    {
+      "leg": 0,
+      "activation": 22.89,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.129221,
+      "remaining": 0.365,
+      "position_delta": 0.173096
+    },
+    {
+      "leg": 0,
+      "activation": 22.955,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.134871,
+      "remaining": 0.3,
+      "position_delta": 0.108541
+    },
+    {
+      "leg": 1,
+      "activation": 23.275,
+      "outcome": 6,
+      "reason": "Empty planning cell at phase 0.250000",
+      "compute_ms": 0.071152,
+      "remaining": 0.38,
+      "position_delta": 0.197036
+    },
+    {
+      "leg": 2,
+      "activation": 23.275,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.110814,
+      "remaining": 0.38,
+      "position_delta": 0.0342116
+    },
+    {
+      "leg": 1,
+      "activation": 23.36,
+      "outcome": 6,
+      "reason": "Empty planning cell at phase 0.262500",
+      "compute_ms": 0.084519,
+      "remaining": 0.295,
+      "position_delta": 0.248119
+    },
+    {
+      "leg": 2,
+      "activation": 23.36,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.121866,
+      "remaining": 0.295,
+      "position_delta": 0.224991
+    }
+  ],
+  "applied": [],
+  "applied_envelopes": []
+}

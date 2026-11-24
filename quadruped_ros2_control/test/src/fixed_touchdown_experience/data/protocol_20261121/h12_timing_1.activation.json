@@ -1,0 +1,222 @@
+[
+  {
+    "leg_pass": true,
+    "leg": 1,
+    "activation": 7.305,
+    "actual_time": 7.325,
+    "delay_s": 0.0,
+    "position_error_m": 2.77556e-17,
+    "velocity_error_mps": 1.15771e-14,
+    "reason": "accepted"
+  },
+  {
+    "leg_pass": true,
+    "leg": 1,
+    "activation": 9.705,
+    "actual_time": 9.715,
+    "delay_s": 0.0,
+    "position_error_m": 0.0,
+    "velocity_error_mps": 7.5495e-15,
+    "reason": "accepted"
+  },
+  {
+    "leg_pass": true,
+    "leg": 2,
+    "activation": 9.705,
+    "actual_time": 9.715,
+    "delay_s": 0.0,
+    "position_error_m": 0.0,
+    "velocity_error_mps": 1.28587e-15,
+    "reason": "accepted"
+  },
+  {
+    "leg_pass": true,
+    "leg": 1,
+    "activation": 15.305,
+    "actual_time": 15.305,
+    "delay_s": 0.0,
+    "position_error_m": 0.0,
+    "velocity_error_mps": 7.744e-16,
+    "reason": "accepted"
+  },
+  {
+    "leg_pass": true,
+    "leg": 2,
+    "activation": 15.305,
+    "actual_time": 15.305,
+    "delay_s": 0.0,
+    "position_error_m": 0.0,
+    "velocity_error_mps": 1.3386e-15,
+    "reason": "accepted"
+  },
+  {
+    "leg_pass": true,
+    "leg": 1,
+    "activation": 20.905,
+    "actual_time": 20.905,
+    "delay_s": 0.0,
+    "position_error_m": 0.0,
+    "velocity_error_mps": 3.13079e-15,
+    "reason": "accepted"
+  },
+  {
+    "leg_pass": true,
+    "leg": 2,
+    "activation": 20.905,
+    "actual_time": 20.905,
+    "delay_s": 0.0,
+    "position_error_m": 0.0,
+    "velocity_error_mps": 3.09428e-15,
+    "reason": "accepted"
+  },
+  {
+    "leg_pass": false,
+    "leg": 0,
+    "activation": 27.705,
+    "actual_time": 27.72,
+    "delay_s": 0.0,
+    "position_error_m": 0.0,
+    "velocity_error_mps": 0.0,
+    "reason": "terminal_changed"
+  },
+  {
+    "leg_pass": true,
+    "leg": 1,
+    "activation": 29.705,
+    "actual_time": 29.715,
+    "delay_s": 0.0,
+    "position_error_m": 0.0,
+    "velocity_error_mps": 5.77179e-14,
+    "reason": "accepted"
+  },
+  {
+    "leg_pass": true,
+    "leg": 0,
+    "activation": 30.905,
+    "actual_time": 30.915,
+    "delay_s": 0.0,
+    "position_error_m": 0.0,
+    "velocity_error_mps": 1.32203e-13,
+    "reason": "accepted"
+  },
+  {
+    "leg_pass": true,
+    "leg": 3,
+    "activation": 30.905,
+    "actual_time": 30.915,
+    "delay_s": 0.0,
+    "position_error_m": 0.0,
+    "velocity_error_mps": 1.55425e-14,
+    "reason": "accepted"
+  },
+  {
+    "leg_pass": false,
+    "leg": 1,
+    "activation": 33.705,
+    "actual_time": 33.725,
+    "delay_s": 0.0,
+    "position_error_m": 0.0,
+    "velocity_error_mps": 0.0,
+    "reason": "terminal_changed"
+  },
+  {
+    "leg_pass": true,
+    "leg": 0,
+    "activation": 34.905,
+    "actual_time": 34.92,
+    "delay_s": 0.0,
+    "position_error_m": 2.28878e-16,
+    "velocity_error_mps": 4.90267e-14,
+    "reason": "accepted"
+  },
+  {
+    "leg_pass": true,
+    "leg": 3,
+    "activation": 34.905,
+    "actual_time": 34.92,
+    "delay_s": 0.0,
+    "position_error_m": 4.44956e-16,
+    "velocity_error_mps": 2.89261e-14,
+    "reason": "accepted"
+  },
+  {
+    "leg_pass": true,
+    "leg": 1,
+    "activation": 44.105,
+    "actual_time": 44.115,
+    "delay_s": 0.0,
+    "position_error_m": 2.28878e-16,
+    "velocity_error_mps": 4.34215e-15,
+    "reason": "accepted"
+  },
+  {
+    "leg_pass": true,
+    "leg": 2,
+    "activation": 44.105,
+    "actual_time": 44.115,
+    "delay_s": 0.0,
+    "position_error_m": 2.22045e-16,
+    "velocity_error_mps": 6.67428e-14,
+    "reason": "accepted"
+  },
+  {
+    "leg_pass": true,
+    "leg": 1,
+    "activation": 47.305,
+    "actual_time": 47.315,
+    "delay_s": 0.0,
+    "position_error_m": 0.0,
+    "velocity_error_mps": 2.23861e-14,
+    "reason": "accepted"
+  },
+  {
+    "leg_pass": true,
+    "leg": 1,
+    "activation": 54.505,
+    "actual_time": 54.505,
+    "delay_s": 0.0,
+    "position_error_m": 0.0,
+    "velocity_error_mps": 4.57295e-15,
+    "reason": "accepted"
+  },
+  {
+    "leg_pass": true,
+    "leg": 2,
+    "activation": 54.505,
+    "actual_time": 54.505,
+    "delay_s": 0.0,
+    "position_error_m": 0.0,
+    "velocity_error_mps": 3.45744e-15,
+    "reason": "accepted"
+  },
+  {
+    "leg_pass": false,
+    "leg": 0,
+    "activation": 59.705,
+    "actual_time": 59.72,
+    "delay_s": 0.0,
+    "position_error_m": 0.0,
+    "velocity_error_mps": 0.0,
+    "reason": "terminal_changed"
+  },
+  {
+    "leg_pass": true,
+    "leg": 1,
+    "activation": 60.905,
+    "actual_time": 60.905,
+    "delay_s": 0.0,
+    "position_error_m": 0.0,
+    "velocity_error_mps": 8.44042e-15,
+    "reason": "accepted"
+  },
+  {
+    "leg_pass": false,
+    "leg": 1,
+    "activation": 65.705,
+    "actual_time": 65.715,
+    "delay_s": 0.0,
+    "position_error_m": 0.0,
+    "velocity_error_mps": 0.0,
+    "reason": "terminal_changed"
+  }
+]

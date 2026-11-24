@@ -43,11 +43,13 @@ def main():
     p.add_argument('--sim-seconds', type=float, default=100)
     p.add_argument('--controlled-reveal', action='store_true')
     p.add_argument('--controlled-map-source', choices=['perception','world-truth'], default='perception')
+    p.add_argument('--map-visible-from-start', action='store_true', help='Diagnostic oracle map without an obstacle mask')
     p.add_argument('--reveal-at-x', type=float, default=1.4)
     p.add_argument('--reveal-phase', type=float, default=.25)
     p.add_argument('--reveal-unknown', action='store_true')
     p.add_argument('--known-course-bars', type=json.loads)
     p.add_argument('--reveal-require-crossing', action='store_true')
+    p.add_argument('--obstacle-passes', type=int, default=1, help='Number of alternating single-obstacle crossings')
     p.add_argument('--hold-seconds', type=float, default=3.)
     p.add_argument('--wall-seconds', type=float, default=600)
     p.add_argument('--target', type=float, help='Base target: stairs x=4.95, platform y=4.0; obstacle uses the far side')
@@ -57,12 +59,17 @@ def main():
     p.add_argument('--lane-y', type=float, default=0.)
     p.add_argument('--wrench-at-x', type=float)
     args = p.parse_args()
+    if args.map_visible_from_start and (not args.controlled_reveal or args.controlled_map_source != 'world-truth'):
+        p.error('--map-visible-from-start requires controlled world-truth mapping')
+    if args.obstacle_passes<1 or (args.obstacle_passes>1 and (args.scenario!='obstacle' or args.controlled_reveal or args.target is not None)):
+        p.error('Repeated passes require a single obstacle, default targets and no controlled reveal')
     if not .2 <= args.swing_duration <= .8:
         p.error('--swing-duration must be in [.2,.8] s')
     longitudinal = args.scenario in ('stairs', 'obstacle', 'course', 'flat')
     targets = {'stairs': 4.95, 'platform': 4.0, 'obstacle': -.35, 'trench': 5.85, 'piles': 8.15, 'course': 4.2, 'flat': 4.2}
     targets['lateral'] = args.lane_y + args.lateral_direction * 1.0
     obstacle_direction = None
+    completed_passes = 0
     scan_yaw = None
     scan_angle = 0.0
     scan_complete = False
@@ -100,7 +107,7 @@ def main():
     last_stances = [True]*4
     last_lf_stance = True
     reveal_events = []
-    revealed = False
+    revealed = args.map_visible_from_start
     reveal_arm_time = None
 
     def diag(m):
@@ -239,7 +246,8 @@ def main():
             nonlocal wrench_link_id
             stamp = message.header.stamp.sec + message.header.stamp.nsec*1e-9
             for pose in message.pose:
-                if pose.name in ('robot', 'FL_foot', 'FR_foot', 'RL_foot', 'RR_foot', 'FL_knee'):
+                if pose.name in ('robot', 'FL_foot', 'FR_foot', 'RL_foot', 'RR_foot',
+                                 'FL_knee', 'FR_knee', 'RL_knee', 'RR_knee'):
                     if pose.name == 'FL_knee':
                         wrench_link_id = pose.id
                     position, orientation = pose.position, pose.orientation
@@ -379,6 +387,8 @@ def main():
                     if args.scenario == 'stairs':
                         return 4.35 < f[0] < 6.35 and abs(f[1]) < 1.45 and f[2] > .69
                     if args.scenario == 'obstacle':
+                        if args.target is not None:
+                            return abs(f[0]-args.target)<.6 and abs(f[1]-args.lane_y)<.5 and f[2]>-.02
                         lo, hi = (-.95, .3) if obstacle_direction == 1 else (-2.7, -1.45)
                         return lo < f[0] < hi and abs(f[1]) < .5 and f[2] > -.02
                     lo, hi = {'trench': (5.35, 6.35), 'piles': (7.65, 8.65)}.get(args.scenario, (3.5, 4.5))
@@ -387,6 +397,14 @@ def main():
                 stable = on_destination and abs(roll) < .2 and abs(pitch) < .25
                 hold_since = (t if hold_since is None else hold_since) if stable else None
                 if hold_since is not None and t - hold_since > args.hold_seconds:
+                    if args.scenario == 'obstacle':
+                        completed_passes += 1
+                        if completed_passes < args.obstacle_passes:
+                            obstacle_direction *= -1
+                            targets['obstacle'] = -.35 if obstacle_direction == 1 else -2.05
+                            phase, phase_start = 'turn', t
+                            turn_since = hold_since = None
+                            continue
                     result = 'passed'
                     break
                 if t - phase_start > args.hold_seconds + 12:
@@ -466,7 +484,7 @@ def main():
                 writer.writerow(['sim_time','id','name','parent_frame','x','y','z','qx','qy','qz','qw'])
                 writer.writerows(gz_poses)
         summary = dict(result=result, scenario=args.scenario, speed_normalized=args.speed,
-                       obstacle_direction=obstacle_direction,
+                       obstacle_direction=obstacle_direction, completed_obstacle_passes=completed_passes,
                        wall_seconds=time.monotonic()-start_wall, samples=len(rows), wbc_samples=len(wbc),
                        final=latest, counts=counts,
                        max_abs_roll=max((abs(r[4]) for r in rows), default=None),

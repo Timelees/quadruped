@@ -25,8 +25,10 @@ def main():
         records[-1]['experiment_pose']=pose;records[-1]['experiment_top']=size[2]
     corrected=a.output/'eight_heights.sdf';tree.write(corrected,encoding='unicode')
     # The existing single-route collector uses this first bar for its manifest;
-    # all eight physical obstacles remain present in the pilot scene.
+    # The pilot retains only the 2–12 cm bars. The separate full scene is archived.
     tree.getroot().find(".//model[@name='thin_obstacle_2cm']").set('name','thin_obstacle')
+    scene=tree.getroot().find('world')
+    for cm in (14,16):scene.remove(scene.find(f"model[@name='thin_obstacle_{cm}cm']"))
     tree.write(a.output/'pilot.sdf',encoding='unicode')
     (a.output/'scene.json').write_text(json.dumps(dict(source=str(a.world.resolve()),
         source_sha256=hashlib.sha256(a.world.read_bytes()).hexdigest(),obstacles=records,

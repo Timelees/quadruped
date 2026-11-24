@@ -1,0 +1,23 @@
+{
+  "accepted_cases": 40,
+  "cpp_trace_residuals": {
+    "old_z": 0.0,
+    "old_vz": 4.440892098500626e-16,
+    "old_az": 7.105427357601002e-15,
+    "planned_z": 2.7755575615628914e-17,
+    "planned_vz": 4.440892098500626e-16,
+    "planned_az": 1.1812772982011666e-13,
+    "new_z": 2.7755575615628914e-17,
+    "new_vz": 4.440892098500626e-16,
+    "new_az": 1.1812772982011666e-13
+  },
+  "terminal_max_residuals": [
+    5.551115123125783e-17,
+    6.938893903907228e-18,
+    1.8476840314311703e-13
+  ],
+  "minvo_cells_checked": 660,
+  "minvo_max_violation": 5.1966847742590614e-17,
+  "complete_remaining_curves_safe": 40,
+  "evidence": "independent NumPy evaluation versus native production C++ spline evaluations"
+}

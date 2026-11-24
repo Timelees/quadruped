@@ -140,6 +140,12 @@ SafetyFilterResult SwingSafetyFilter::filter(const TerrainSafetyCorridor& corrid
         // both entry sets now is conservative and avoids an unchecked switch.
         if (nextPhase < cell.start - 1e-10 || phase > cell.end + 1e-10) continue;
         for (const auto& plane : cell.halfSpaces) {
+            // Search boxes bound a local optimization, not physical free space.
+            // The calf pullback also depends on the predicted body/IK model;
+            // differentiating it as a fixed foot barrier omits those dynamics.
+            // guardrail: calf avoidance is planned and nonlinearly rechecked;
+            // execution HOCBF certifies only actual foot-obstacle planes.
+            if (plane.source != CorridorPlaneSource::FootObstacle) continue;
             const double supportE = config_.positionBound * plane.normal.lpNorm<1>();
             marginValid &= supportE <= plane.geometricOffset - plane.planningOffset + tolerance;
             const double h = plane.geometricOffset - plane.normal.dot(state.position) -

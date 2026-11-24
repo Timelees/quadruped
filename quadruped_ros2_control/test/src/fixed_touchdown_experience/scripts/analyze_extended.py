@@ -7,6 +7,7 @@ import csv
 import hashlib
 import json
 import re
+import xml.etree.ElementTree as ET
 from pathlib import Path
 import numpy as np
 from scipy.optimize import linprog
@@ -87,6 +88,17 @@ def main():
     schedule=dict(n=len(durations),trot_n=len(trot),median_s=float(np.median(trot)),
         minimum_s=float(trot.min()),maximum_s=float(trot.max()),bins_ms=(np.arange(1,9)*np.median(trot)/8*1000).tolist())
     (root/'runtime_schedule.json').write_text(json.dumps(schedule,indent=2)+'\n')
+    # Controller timestamps differ from ROS pose time. Map the forward-only
+    # interval through the recorded per-tick ROS/controller timestamp pairs.
+    trajectory=list(csv.DictReader((root/'gazebo_pilot.csv').open()))
+    forward=[float(r['sim_time']) for r in trajectory if r['phase']=='forward']
+    assert forward, 'No post-turn forward phase'
+    ticks=list(csv.DictReader((root/'gazebo_pilot_wbc.csv').open()))
+    ros=np.array([float(r['ros_time']) for r in ticks]);ct=np.array([float(r['sim_time']) for r in ticks])
+    lo,hi=np.interp([min(forward),max(forward)],ros,ct)
+    samples=[s for s in samples if lo<=s['time']<=hi]
+    swings=[s for s in swings if lo<=s['start'] and s['end']<=hi]
+    (root/'forward_selection.json').write_text(json.dumps(dict(controller_start=lo,controller_end=hi,ros_start=min(forward),ros_end=max(forward),samples=len(samples),swings=len(swings)),indent=2)+'\n')
     rows=[];plane_rows=[]
     for s in samples:
         q=vec(s,'q');J=arr(s,'J');u=(J@q[:J.shape[1]]+vec(s,'drift')).reshape(4,3)
@@ -113,17 +125,35 @@ def main():
                 torque_usage=float(np.max(np.abs(q[-12:]))/12)))
     assert rows,'No HOCBF planes collected'
     write_csv(root/'hocbf_planes.csv',plane_rows);write_csv(root/'control_audit.csv',rows)
-    # One full swing with most model-valid HOCBF evidence; tie-break by proximity
-    # to obstacles, never by whether all residuals are positive.
+    # Select a complete forward swing that approaches an actual obstacle using
+    # horizontal planned geometry, then favor model-valid rows over outcome.
+    obstacles=[]
+    scene=ET.parse(root/'gazebo_pilot.world.sdf').getroot().find('world')
+    for model in scene.findall('model'):
+        if model.get('name','').startswith('thin_obstacle'):
+            centre=np.array(list(map(float,model.findtext('pose').split()))[:2])
+            size=np.array(list(map(float,model.findtext('.//collision/geometry/box/size').split()))[:2])
+            obstacles.append((centre,size/2+.019))
     candidates=[]
     for sw in swings:
         selected=[r for r in rows if r['leg']==sw['leg'] and sw['start']<=r['time']<=sw['end']]
-        if selected:
-            score=sum(s['actuator_valid'] and bool(s['H']) and s['status_'+str(sw['leg'])] in [1,13,15,16] for s in samples if sw['start']<=s['time']<=sw['end'])
-            candidates.append((score,sw,selected))
-    candidates=[v for v in candidates if v[0]>0]
+        if not selected:continue
+        score=sum(s['actuator_valid'] and bool(s['H']) and s['status_'+str(sw['leg'])] in [1,13,15,16] for s in samples if sw['start']<=s['time']<=sw['end'])
+        leg=('LF','RF','LH','RH')[sw['leg']]
+        footprint=np.array([[float(tick[f'{leg}_pd_{axis}']) for axis in 'xy']
+                            for tick in ticks if sw['start']<=float(tick['sim_time'])<=sw['end']])
+        if not len(footprint):continue
+        distance=min(float(np.linalg.norm(np.maximum(np.abs(footprint-centre)-half,0),axis=1).min()) for centre,half in obstacles)
+        candidates.append((distance,score,sw,selected))
+    assert candidates,'No complete swing with active HOCBF diagnostic planes'
+    geometry=lambda v:(round(v[0],9),-v[1],v[2]['start'])
+    hocbf_distance,_,hocbf_swing,hocbf_rows=min(candidates,key=geometry)
+    (root/'selected_hocbf_swing.json').write_text(json.dumps(dict(hocbf_swing,footprint_distance_m=hocbf_distance),indent=2)+'\n')
+    write_csv(root/'selected_hocbf.csv',hocbf_rows)
+    candidates=[v for v in candidates if v[1]>0]
     assert candidates,'No swing with actual model-valid hard safety rows'
-    _,sw,selected=max(candidates,key=lambda v:(v[0],-abs(v[1]['controls'][0][0]+1.2)))
+    distance,_,sw,selected=min(candidates,key=geometry)
+    sw=dict(sw,footprint_distance_m=distance)
     (root/'selected_swing.json').write_text(json.dumps(sw,indent=2)+'\n')
     write_csv(root/'selected_control.csv',selected)
     # Preserve all potential snapshot candidates and the deterministic rule.
@@ -140,7 +170,7 @@ def main():
     model=polygon(E,e,D,d,G,drift)
     H=arr(s,'H');hb=vec(s,'h');joint=polygon(E,e,np.vstack([D,H]),np.r_[d,hb],G,drift)
     snap=dict(time=s['time'],leg=sw['leg'],actual=actual.tolist(),nominal=arr(s,'nominal')[:,sw['leg']].tolist(),
-        physical=model,joint=joint,selection='Full swing: most model-valid hard-safety samples, then nearest first obstacle; snapshot: first actual safety projection, otherwise first constrained sample.',
+        physical=model,joint=joint,selection='Full swing: Nearest horizontal distance to obstacle footprint, then most model-valid hard-safety samples; projected snapshots first, tie by time.',
         safety_projection=s['safety_projection'],E=E.tolist(),e=e.tolist(),D=D.tolist(),d=d.tolist(),H=H.tolist(),h=hb.tolist(),
         G=G.tolist(),drift=drift.tolist(),q=q.tolist())
     (root/'input_slice.json').write_text(json.dumps(snap,indent=2)+'\n')

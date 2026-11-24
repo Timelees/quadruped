@@ -142,7 +142,7 @@ ros2 run fixed_touchdown_experience run_extended.py \
 PKG=src/quadruped_ros2_control/test/src/fixed_touchdown_experience
 PYTHONNOUSERSITE=1 OPENBLAS_NUM_THREADS=1 /usr/bin/python3 "$PKG/scripts/analyze_extended.py" "$PKG/data/extended_20261121"
 MPLCONFIGDIR=/tmp/fixed_touchdown_mpl python3 "$PKG/scripts/verify_extended.py" "$PKG/data/extended_20261121"
-MPLCONFIGDIR=/tmp/fixed_touchdown_mpl python3 "$PKG/scripts/plot_extended.py" "$PKG/data/extended_20261121" --output "$PKG/figure/extended_20261121"
+MPLCONFIGDIR=/tmp/fixed_touchdown_mpl python3 "$PKG/scripts/plot_figures.py" "$PKG/data/extended_20261121" --output "$PKG/figure/extended_20261121"
 ```
 
 系统 SciPy 与用户目录的 NumPy 版本不兼容，所以 LP 分析显式使用 `PYTHONNOUSERSITE=1 /usr/bin/python3`；绘图沿用已有 Python/Matplotlib。PyMuPDF 图审计路径在本机为 `/tmp/quadruped_figure_qa`。更换机器需安装相应依赖；重新绘图后须重新运行 nature-figure 的源码、字体和碰撞审计。

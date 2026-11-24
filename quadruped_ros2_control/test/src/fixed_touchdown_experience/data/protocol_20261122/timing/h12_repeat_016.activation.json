@@ -1,0 +1,82 @@
+[
+  {
+    "leg_pass": true,
+    "leg": 3,
+    "activation": 24.28,
+    "actual_time": 24.33,
+    "delay_s": 0.0,
+    "position_error_m": 0.0,
+    "velocity_error_mps": 3.68609e-15,
+    "reason": "accepted"
+  },
+  {
+    "leg_pass": true,
+    "leg": 1,
+    "activation": 38.27,
+    "actual_time": 38.285,
+    "delay_s": 0.0,
+    "position_error_m": 0.0,
+    "velocity_error_mps": 1.06553e-14,
+    "reason": "accepted"
+  },
+  {
+    "leg_pass": true,
+    "leg": 2,
+    "activation": 38.27,
+    "actual_time": 38.285,
+    "delay_s": 0.0,
+    "position_error_m": 0.0,
+    "velocity_error_mps": 1.25042e-14,
+    "reason": "accepted"
+  },
+  {
+    "leg_pass": false,
+    "leg": 0,
+    "activation": 41.07,
+    "actual_time": 41.09,
+    "delay_s": 0.0,
+    "position_error_m": 0.0,
+    "velocity_error_mps": 0.0,
+    "reason": "terminal_changed"
+  },
+  {
+    "leg_pass": false,
+    "leg": 0,
+    "activation": 41.87,
+    "actual_time": 41.87,
+    "delay_s": 0.0,
+    "position_error_m": 0.0,
+    "velocity_error_mps": 0.0,
+    "reason": "terminal_changed"
+  },
+  {
+    "leg_pass": false,
+    "leg": 1,
+    "activation": 42.27,
+    "actual_time": 42.27,
+    "delay_s": 0.0,
+    "position_error_m": 0.0,
+    "velocity_error_mps": 0.0,
+    "reason": "terminal_changed"
+  },
+  {
+    "leg_pass": true,
+    "leg": 0,
+    "activation": 43.47,
+    "actual_time": 43.475,
+    "delay_s": 0.0,
+    "position_error_m": 0.0,
+    "velocity_error_mps": 1.02347e-14,
+    "reason": "accepted"
+  },
+  {
+    "leg_pass": true,
+    "leg": 3,
+    "activation": 43.47,
+    "actual_time": 43.475,
+    "delay_s": 0.0,
+    "position_error_m": 0.0,
+    "velocity_error_mps": 9.93058e-15,
+    "reason": "accepted"
+  }
+]

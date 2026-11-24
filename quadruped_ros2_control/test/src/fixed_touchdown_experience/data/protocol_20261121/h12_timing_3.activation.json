@@ -1,0 +1,52 @@
+[
+  {
+    "leg_pass": false,
+    "leg": 0,
+    "activation": 14.025,
+    "actual_time": 14.04,
+    "delay_s": 0.0,
+    "position_error_m": 0.0,
+    "velocity_error_mps": 0.0,
+    "reason": "terminal_changed"
+  },
+  {
+    "leg_pass": false,
+    "leg": 0,
+    "activation": 18.825,
+    "actual_time": 18.855,
+    "delay_s": 0.0,
+    "position_error_m": 0.0,
+    "velocity_error_mps": 0.0,
+    "reason": "terminal_changed"
+  },
+  {
+    "leg_pass": false,
+    "leg": 1,
+    "activation": 19.225,
+    "actual_time": 19.24,
+    "delay_s": 0.0,
+    "position_error_m": 0.0,
+    "velocity_error_mps": 0.0,
+    "reason": "terminal_changed"
+  },
+  {
+    "leg_pass": true,
+    "leg": 0,
+    "activation": 19.625,
+    "actual_time": 19.635,
+    "delay_s": 0.0,
+    "position_error_m": 0.0,
+    "velocity_error_mps": 5.34713e-15,
+    "reason": "accepted"
+  },
+  {
+    "leg_pass": true,
+    "leg": 3,
+    "activation": 19.625,
+    "actual_time": 19.635,
+    "delay_s": 0.0,
+    "position_error_m": 2.77556e-17,
+    "velocity_error_mps": 4.25291e-15,
+    "reason": "accepted"
+  }
+]

@@ -74,10 +74,10 @@
       <self_collide>false</self_collide>
     </model>
 
-    <!-- Thin tall obstacle on the flat approach, matching minvo_test "single" scene:
-         60 mm high, 30 mm thick, spanning the full foot track width. -->
+    <!-- Grounded obstacle: the named height is the top elevation above z=0.
+         Box centre z = height/2; thickness 30 mm, length 1 m. -->
     <model name='thin_obstacle_2cm'>
-      <pose>-1.2 0 0.03 0 0 0</pose>
+      <pose>-1.5 0 0.01 0 0 0</pose>
       <link name='thin_obstacle_link'>
         <collision name='thin_obstacle_collision'>
           <geometry>
@@ -115,10 +115,10 @@
     </model>
 
 
-    <!-- Thin tall obstacle on the flat approach, matching minvo_test "single" scene:
-         60 mm high, 30 mm thick, spanning the full foot track width. -->
+    <!-- Grounded obstacle: the named height is the top elevation above z=0.
+         Box centre z = height/2; thickness 30 mm, length 1 m. -->
     <model name='thin_obstacle_4cm'>
-      <pose>-1.6 0 0.03 0 0 0</pose>
+      <pose>-2.5 0 0.02 0 0 0</pose>
       <link name='thin_obstacle_link'>
         <collision name='thin_obstacle_collision'>
           <geometry>
@@ -157,7 +157,7 @@
 
 
     <model name='thin_obstacle_6cm'>
-      <pose>-2.0 0 0.03 0 0 0</pose>
+      <pose>-3.5 0 0.03 0 0 0</pose>
       <link name='thin_obstacle_link'>
         <collision name='thin_obstacle_collision'>
           <geometry>
@@ -196,7 +196,7 @@
 
 
     <model name='thin_obstacle_8cm'>
-      <pose>-2.4 0 0.03 0 0 0</pose>
+      <pose>-4.5 0 0.04 0 0 0</pose>
       <link name='thin_obstacle_link'>
         <collision name='thin_obstacle_collision'>
           <geometry>
@@ -235,7 +235,7 @@
 
 
     <model name='thin_obstacle_10cm'>
-      <pose>-2.8 0 0.03 0 0 0</pose>
+      <pose>-5.5 0 0.05 0 0 0</pose>
       <link name='thin_obstacle_link'>
         <collision name='thin_obstacle_collision'>
           <geometry>
@@ -274,7 +274,7 @@
 
 
   <model name='thin_obstacle_12cm'>
-      <pose>-3.2 0 0.03 0 0 0</pose>
+      <pose>-6.5 0 0.06 0 0 0</pose>
       <link name='thin_obstacle_link'>
         <collision name='thin_obstacle_collision'>
           <geometry>
@@ -312,7 +312,7 @@
     </model>
 
     <model name='thin_obstacle_14cm'>
-      <pose>-3.6 0 0.03 0 0 0</pose>
+      <pose>-7.5 0 0.07 0 0 0</pose>
       <link name='thin_obstacle_link'>
         <collision name='thin_obstacle_collision'>
           <geometry>
@@ -351,7 +351,7 @@
 
 
     <model name='thin_obstacle_16cm'>
-      <pose>-4.0 0 0.03 0 0 0</pose>
+      <pose>-8.5 0 0.08 0 0 0</pose>
       <link name='thin_obstacle_link'>
         <collision name='thin_obstacle_collision'>
           <geometry>

@@ -1,0 +1,114 @@
+{
+  "decisions": [
+    {
+      "leg": 0,
+      "activation": 18.275,
+      "outcome": 4,
+      "reason": "candidate fixed-state constraint violated",
+      "compute_ms": 38.1717,
+      "remaining": 0.395,
+      "position_delta": 0.0019968
+    },
+    {
+      "leg": 0,
+      "activation": 23.08,
+      "outcome": 4,
+      "reason": "candidate QP failed: Initialisation failed! QP could not be solved! (variables=50, rows=430, iterations=4)",
+      "compute_ms": 9.46253,
+      "remaining": 0.39,
+      "position_delta": 0.00213258
+    },
+    {
+      "leg": 0,
+      "activation": 23.185,
+      "outcome": 4,
+      "reason": "candidate fixed-state constraint violated",
+      "compute_ms": 8.19068,
+      "remaining": 0.285,
+      "position_delta": 0.0231099
+    },
+    {
+      "leg": 0,
+      "activation": 23.29,
+      "outcome": 4,
+      "reason": "candidate fixed-state constraint violated",
+      "compute_ms": 10.4334,
+      "remaining": 0.18,
+      "position_delta": 0.021226
+    },
+    {
+      "leg": 1,
+      "activation": 23.48,
+      "outcome": 4,
+      "reason": "candidate fixed-state constraint violated",
+      "compute_ms": 5.18239,
+      "remaining": 0.39,
+      "position_delta": 0.00248552
+    },
+    {
+      "leg": 1,
+      "activation": 23.595,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.160012,
+      "remaining": 0.275,
+      "position_delta": 0.0361984
+    },
+    {
+      "leg": 1,
+      "activation": 23.695,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.11131,
+      "remaining": 0.175,
+      "position_delta": 0.114035
+    },
+    {
+      "leg": 1,
+      "activation": 24.32,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.230974,
+      "remaining": 0.35,
+      "position_delta": 0.0245092
+    },
+    {
+      "leg": 3,
+      "activation": 24.71,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.310485,
+      "remaining": 0.36,
+      "position_delta": 0.0817083
+    },
+    {
+      "leg": 3,
+      "activation": 24.81,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.283395,
+      "remaining": 0.26,
+      "position_delta": 0.0597241
+    },
+    {
+      "leg": 3,
+      "activation": 24.915,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.168027,
+      "remaining": 0.155,
+      "position_delta": 0.0714225
+    },
+    {
+      "leg": 2,
+      "activation": 25.08,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.244111,
+      "remaining": 0.39,
+      "position_delta": 0.0557684
+    }
+  ],
+  "applied": [],
+  "applied_envelopes": []
+}

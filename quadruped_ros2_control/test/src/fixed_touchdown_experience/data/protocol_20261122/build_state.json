@@ -1,0 +1,11 @@
+{
+  "state": "Existing binaries include corridor/derivative fixes. Complete-curve commit-gate source edits are pending rebuild under the latest user AGENTS.md instruction.",
+  "files": {
+    "build/ocs2_quadruped_controller/libocs2_quadruped_controller.so": "e6bda78118209e040568ae8d20a8e6e9f4804f1b5ecb6c0a13662adb1d5afb96",
+    "build/fixed_touchdown_experience/feasibility_sweep": "47a94778674de2b67ada63fb3638f2aabd03cf1be56a683f98304bad42d2c8fb",
+    "build/fixed_touchdown_experience/mechanism_experiment": "23f0b4599271fe915af288b6a01b312862f872a7c3498f458ff0e8f0268dd3e4",
+    "src/quadruped_ros2_control/descriptions/cyberdog_description/config/ocs2/task.info": "4b23449161861fdef6137900dc4003fe2a14a4a34ea6415fe448ca2e89b9a545",
+    "install/ocs2_quadruped_controller/lib/ocs2_quadruped_controller/libocs2_quadruped_controller.so": "ba5412fbdf673da4e05224f801f8a57456b9f10ce73af4ed26367456edcac87b"
+  },
+  "loaded_controller_library": "install/ocs2_quadruped_controller/lib/ocs2_quadruped_controller/libocs2_quadruped_controller.so"
+}

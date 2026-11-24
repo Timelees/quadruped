@@ -28,7 +28,10 @@ namespace ocs2::legged_robot
         
         for (int i = 0; i < numConstraints_; ++i)
         {
-            value(i) = sdfPtr_->getDistanceAt(grid_map::Position3(position[i])) - radius[i];
+            // Match the locally continuous distance model to the SDF gradient
+            // used below. Nearest-voxel values are constant inside a cell and
+            // cannot be linearized with that nonzero spatial gradient.
+            value(i) = sdfPtr_->getInterpolatedDistanceAt(grid_map::Position3(position[i])) - radius[i];
         }
         return value;
     }

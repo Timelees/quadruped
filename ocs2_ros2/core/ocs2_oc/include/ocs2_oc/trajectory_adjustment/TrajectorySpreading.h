@@ -166,13 +166,14 @@ std::vector<T> TrajectorySpreading::extractEventsArray(const std::vector<T>& arr
 /******************************************************************************************************/
 template <typename T>
 void TrajectorySpreading::adjustTrajectory(std::vector<T>& trajectory) const {
-  // erase segment of trajectory associated to mismatched modes
-  trajectory.erase(trajectory.begin() + eraseFromIndex_, trajectory.end());
-
-  // extract spreading values beforehand since they might be overridden
+  // A backward spread can use a value from the suffix that will be discarded.
+  // Copy sources BEFORE truncation; Eigen vectors in that suffix own storage
+  // which erase() frees, even though vector capacity is unchanged.
   std::vector<T> spreadingValues(spreadingValueIndices_.size());
   std::transform(spreadingValueIndices_.begin(), spreadingValueIndices_.end(), spreadingValues.begin(),
                  [&](const size_t& ind) { return trajectory[ind]; });
+
+  trajectory.erase(trajectory.begin() + eraseFromIndex_, trajectory.end());
 
   // spread
   for (size_t i = 0; i < spreadingValueIndices_.size(); i++) {

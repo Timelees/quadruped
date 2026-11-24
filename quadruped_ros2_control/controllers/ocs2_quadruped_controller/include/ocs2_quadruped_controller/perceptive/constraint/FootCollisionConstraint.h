@@ -22,19 +22,21 @@ namespace ocs2::legged_robot
         FootCollisionConstraint(const SwitchedModelReferenceManager& referenceManager,
                                 const EndEffectorKinematics<scalar_t>& endEffectorKinematics,
                                 std::shared_ptr<grid_map::SignedDistanceField> sdfPtr, size_t contactPointIndex,
-                                scalar_t clearance);
+                                scalar_t clearance,
+                                const EndEffectorKinematics<scalar_t>* lowerLegKinematics = nullptr);
 
         ~FootCollisionConstraint() override = default;
         FootCollisionConstraint* clone() const override { return new FootCollisionConstraint(*this); }
 
         bool isActive(scalar_t time) const override;
-        size_t getNumConstraints(scalar_t /*time*/) const override { return 1; }
+        size_t getNumConstraints(scalar_t /*time*/) const override { return lowerLegKinematicsPtr_ ? 3 : 1; }
         vector_t getValue(scalar_t time, const vector_t& state, const PreComputation& preComp) const override;
         VectorFunctionLinearApproximation getLinearApproximation(scalar_t time, const vector_t& state,
                                                                  const PreComputation& preComp) const override;
 
     private:
         FootCollisionConstraint(const FootCollisionConstraint& rhs);
+        bool footActive(scalar_t time) const;
 
         const SwitchedModelReferenceManager* referenceManagerPtr_;
         std::unique_ptr<EndEffectorKinematics<scalar_t>> endEffectorKinematicsPtr_;
@@ -42,6 +44,9 @@ namespace ocs2::legged_robot
 
         const size_t contactPointIndex_;
         const scalar_t clearance_;
+        std::unique_ptr<EndEffectorKinematics<scalar_t>> lowerLegKinematicsPtr_;
+        VectorFunctionLinearApproximation lowerLegApproximation(scalar_t time, const vector_t& state,
+                                                                 bool derivatives) const;
 
 
         mutable std::mutex sdfMutex_;

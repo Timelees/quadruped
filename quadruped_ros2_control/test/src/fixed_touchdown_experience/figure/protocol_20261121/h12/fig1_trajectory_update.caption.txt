@@ -1,0 +1,1 @@
+Production controller configuration. All 28 reveal/transport combinations were rejected. Reasons: ['no current terrain corridor certificate']. Original reference remains in effect.

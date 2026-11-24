@@ -71,7 +71,7 @@ namespace ocs2 {
         // the size of the window where the active modes are identical.
         // this means: mode[firstMatchingModeIndex + w] != updatedMode[updatedFirstMatchingModeIndex + w]
         size_t w = 0;
-        while (oldStartIndexOfMatchedSequence < oldModeSchedule.modeSequence.size()) {
+        while (oldStartIndexOfMatchedSequence <= oldLastActiveModeIndex) {
             // +1 to include the last active mode
             const auto mismatchedIndex = std::mismatch(
                 oldModeSchedule.modeSequence.cbegin() + oldStartIndexOfMatchedSequence,
@@ -133,7 +133,7 @@ namespace ocs2 {
                 oldStartIndexOfMatchedSequence + w - 1 == oldLastActiveModeIndex;
         const bool isLastActiveModeOfNewModeSequenceMatched =
                 newStartIndexOfMatchedSequence + w - 1 == newLastActiveModeIndex;
-        if (!isLastActiveModeOfOldModeSequenceMatched &&
+        if (w > 0 && !isLastActiveModeOfOldModeSequenceMatched &&
             (isLastActiveModeOfNewModeSequenceMatched || oldModeSchedule.eventTimes[
                  oldStartIndexOfMatchedSequence + w - 1] <
              newModeSchedule.eventTimes[newStartIndexOfMatchedSequence + w - 1])) {
@@ -324,13 +324,14 @@ namespace ocs2 {
              */
             if (newPostEventIndices[j] < oldPostEventIndices[j]) {
                 const size_t endIndex = std::min(oldPostEventIndices[j], eraseFromIndex_);
-                beginIndices_.push_back(newPostEventIndices[j]);
-                endIndices_.push_back(endIndex);
-                spreadingValueIndices_.push_back(oldPostEventIndices[j]);
+                if (newPostEventIndices[j]<endIndex && oldPostEventIndices[j]<oldTimeTrajectory.size()) {
+                    beginIndices_.push_back(newPostEventIndices[j]);
+                    endIndices_.push_back(endIndex);
+                    spreadingValueIndices_.push_back(oldPostEventIndices[j]);
+                }
 
                 // Check the assumption that zero length adjustment is excluded. Note that (newPostEventIndices[j] != eraseFromIndex_) since
                 // eraseFromIndex_ will be the next postEventIndex after newPostEventIndices[j]. See phase 3 of adding matched event time.
-                assert(beginIndices_.back() != endIndices_.back());
             }
 
             /**
@@ -350,13 +351,15 @@ namespace ocs2 {
                 const size_t beginIndex = (j == 0
                                                ? oldPostEventIndices[j]
                                                : std::max(oldPostEventIndices[j], newPostEventIndices[j - 1]));
-                beginIndices_.push_back(beginIndex);
-                endIndices_.push_back(newPostEventIndices[j]);
-                spreadingValueIndices_.push_back(oldPreEventIndex);
+                const size_t endIndex=std::min(newPostEventIndices[j],eraseFromIndex_);
+                if (beginIndex<endIndex && oldPreEventIndex<oldTimeTrajectory.size()) {
+                    beginIndices_.push_back(beginIndex);
+                    endIndices_.push_back(endIndex);
+                    spreadingValueIndices_.push_back(oldPreEventIndex);
+                }
 
                 // Check the assumption that zero length adjustment is excluded. Note that oldPostEventIndices[j] and newPostEventIndices[j - 1]
                 // must be different.
-                assert(beginIndices_.back() != endIndices_.back());
             }
 
             // the first index can be post event index but it is meaningless to store it in the indices array.

@@ -1,0 +1,32 @@
+[
+  {
+    "leg_pass": true,
+    "leg": 1,
+    "activation": 16.04,
+    "actual_time": 16.065,
+    "delay_s": 0.0,
+    "position_error_m": 1.38778e-17,
+    "velocity_error_mps": 1.13417e-14,
+    "reason": "accepted"
+  },
+  {
+    "leg_pass": true,
+    "leg": 2,
+    "activation": 16.04,
+    "actual_time": 16.065,
+    "delay_s": 0.0,
+    "position_error_m": 2.77556e-17,
+    "velocity_error_mps": 5.68137e-15,
+    "reason": "accepted"
+  },
+  {
+    "leg_pass": true,
+    "leg": 1,
+    "activation": 42.44,
+    "actual_time": 42.455,
+    "delay_s": 0.0,
+    "position_error_m": 8.88178e-16,
+    "velocity_error_mps": 1.78116e-14,
+    "reason": "accepted"
+  }
+]

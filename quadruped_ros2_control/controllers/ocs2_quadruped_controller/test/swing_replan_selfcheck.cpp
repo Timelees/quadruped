@@ -78,6 +78,37 @@ void replannerChecks() {
     require(SwingOnlineReplanner{}.admit(old,corridor,3.0,t,end,old.getPosition(t),old.getVelocity(t),old.getAcceleration(t)).outcome==SwingReplanOutcome::Disabled,"default enabled");
     std::cout << replanner.stats().json() << '\n';
 }
+
+void stateMatchedCorridorChecks() {
+    class SideBar final : public TerrainInterface {
+      public:
+        double getHeight(double, double y) const override { return y>=.07 && y<=.20 ? .03 : 0.; }
+        std::vector<TerrainPrism> getPrisms(const Eigen::Vector2d&,const Eigen::Vector2d&) const override {
+            return {{{-2,-2},{2,2},0.},{{-2,.07},{2,.20},.03}};
+        }
+    } terrain;
+    const auto old=reference();
+    const double start=3., now=3.14, end=3.4;
+    SwingReplanConfig config; config.enabled=true; config.correctionDuration=.12;
+    SwingOnlineReplanner planner(config);
+    CorridorConfig geometry; geometry.contactPhase=.25;
+    const auto position=(old.getPosition(now)+Eigen::Vector3d(0,.035,0)).eval();
+    auto normalized=old;
+    normalized.setKnots(((old.getKnots().array()-start)/(end-start)).matrix());
+    const auto nominal=buildTerrainSafetyCorridor(terrain,normalized,geometry,8,HullBasis::Minvo,{},end);
+    const auto stale=planner.admit(old,nominal,start,now,end,position,old.getVelocity(now),old.getAcceleration(now));
+    // The low bar is already below the complete foot hull. Its vertical
+    // separator must permit this lateral correction without a false side wall.
+    require(stale.admitted(),"low terrain installed an obsolete fixed XY separating face");
+    const auto matched=planner.buildStateMatchedCorridor(terrain,old,geometry,8,{},start,now,end,
+        position,old.getVelocity(now),old.getAcceleration(now));
+    require(matched.valid,"state-matched corridor unavailable");
+    const auto updated=planner.admit(old,matched,start,now,end,position,old.getVelocity(now),old.getAcceleration(now));
+    require(updated.admitted(),updated.reason.c_str());
+    require((updated.candidate.getPosition(now)-position).norm()<1e-9,"state match changed at admission");
+    require((updated.candidate.getPosition(end)-old.getPosition(end)).norm()<1e-9,"state match moved touchdown");
+    require(planner.validate(updated.candidate,matched,start,end),"state-matched candidate lost its corridor");
+}
 void plannerChecks() {
     class Flat final : public TerrainInterface {
      public:
@@ -151,6 +182,15 @@ void plannerChecks() {
     p.fill(old.getPosition(1.17)+Eigen::Vector3d(.025,0,0));v.fill(old.getVelocity(1.17));a.fill(old.getAcceleration(1.17));
     quiet.updateTerrain(schedule,heights,heights,positions,touchdowns,1.17,1.5,p,v,a);
     require(quiet.getReplanStats().attempts==0,"tracking error replanned a map-certified reference");
+    SwingTrajectoryPlanner calfChanged(config,4);
+    calfChanged.setTerrainInterface(terrain); calfChanged.setMapTiming({.9,2.});
+    calfChanged.updateTerrain(schedule,heights,heights,positions,touchdowns,.95,1.5);
+    calfChanged.setActiveExecutionSwings(calfChanged.executionSwings());
+    calfChanged.setOnlineReplanningReleased(false);
+    calfChanged.setLegClearance([](size_t,double,const Eigen::Vector3d&) { return -.01; });
+    calfChanged.updateTerrain(schedule,heights,heights,positions,touchdowns,1.1,1.5);
+    require(!calfChanged.getTerrainCorridor(0,1.1).valid,
+            "foot-only recertification bypassed the executing calf rejection");
     p.fill(old.getPosition(1.1));v.fill(old.getVelocity(1.1));a.fill(old.getAcceleration(1.1));
     terrain->bar=true;
     planner.updateTerrain(schedule,heights,heights,positions,touchdowns,1.1,1.5,p,v,a);
@@ -221,6 +261,137 @@ void plannerChecks() {
     require(!strictTerminal.optimizeSwingTrajectory(terminalReference, 3.0, 3.4,
                 terminalReference.getPosition(3.0), terminalReference.getPosition(3.4)).solved,
             "fixed terminal rows bypassed the touchdown velocity window");
+}
+void elevatedObstacleReferenceChecks() {
+    class OccludedBar final : public TerrainInterface {
+     public:
+        double getHeight(double x,double) const override { return std::abs(x-.15)<.02 ? .12 : 0.; }
+        std::vector<TerrainPrism> getPrisms(const Eigen::Vector2d&,const Eigen::Vector2d&) const override {
+            throw TerrainUnavailable("injected occlusion forces nominal fallback");
+        }
+    };
+    SwingTrajectoryPlanner::Config config;
+    config.useTerrainPlanning=true;
+    config.swingHeight=.085;
+    config.liftOffVelocity=.10;
+    config.touchDownVelocity=-.03;
+    config.terrainQpConfig.maxVelocity=3.0;  // CyberDog production bound
+    config.terrainQpConfig.safetyCorridorEnabled=true;
+    SwingTrajectoryPlanner planner(config,4);
+    planner.setTerrainInterface(std::make_shared<OccludedBar>());
+    planner.setWorkspace([](size_t,double,const Eigen::Vector3d&) { return Eigen::Vector2d(-.02,.17); });
+    ocs2::ModeSchedule schedule;
+    schedule.eventTimes={1.,1.4}; schedule.modeSequence={15,0,15};
+    feet_array_t<ocs2::scalar_array_t> lift,touch;
+    lift.fill({.10,.10,.10}); touch.fill({0.,0.,0.});
+    feet_array_t<std::vector<Eigen::Vector3d>> starts,ends;
+    starts.fill(std::vector<Eigen::Vector3d>(3,Eigen::Vector3d(0,0,.10)));
+    ends.fill(std::vector<Eigen::Vector3d>(3,Eigen::Vector3d(.30,0,0)));
+    planner.updateTerrain(schedule,lift,touch,starts,ends,.95,1.5);
+    const auto& swing=planner.executionSwings()->at(0).at(0);
+    require(!swing.corridor.valid,"occluded fallback certified");
+    const auto& curve=swing.reference;
+    for (int i=0;i<=200;++i)
+        require(curve.getPosition(1.+.4*i/200.).z()<=.17+1e-9,
+                "elevated liftoff reference exceeded the IK ceiling");
+    require((curve.getPosition(1.)-Eigen::Vector3d(0,0,.10)).norm()<1e-10,"raised liftoff moved");
+    require((curve.getPosition(1.4)-Eigen::Vector3d(.30,0,0)).norm()<1e-10,"raised touchdown moved");
+    require(curve.getVelocity(1.).norm()<1e-9,"raised liftoff velocity");
+    require(curve.getVelocity(1.4).norm()<1e-9,"raised touchdown velocity");
+    require(curve.getAcceleration(1.).norm()<1e-7 && curve.getAcceleration(1.4).norm()<1e-7,
+            "wide obstacle reference lost zero contact acceleration");
+    for (int i=0;i<=400;++i) {
+        const double time=1.+.4*i/400.;
+        require(curve.getVelocity(time).cwiseAbs().maxCoeff()<=config.terrainQpConfig.maxVelocity+1e-7 &&
+                curve.getAcceleration(time).cwiseAbs().maxCoeff()<=config.terrainQpConfig.maxAcceleration+1e-7,
+                "delayed obstacle transfer exceeded the configured derivative bounds");
+    }
+    class AdjacentBar final : public TerrainInterface {
+     public:
+        double support=0.;
+        double getHeight(double,double) const override { return support; }
+        std::vector<TerrainPrism> getPrisms(const Eigen::Vector2d&,const Eigen::Vector2d&) const override {
+            return {{{-2,-2},{2,2},support},{{.20,-.5},{.23,.5},.12}};
+        }
+    };
+    SwingTrajectoryPlanner adjacent(config,4);
+    adjacent.setTerrainInterface(std::make_shared<AdjacentBar>());
+    adjacent.setLegClearance([](size_t,double,const Eigen::Vector3d&) { return -.01; });
+    lift.fill({0.,0.,0.});
+    starts.fill(std::vector<Eigen::Vector3d>(3,Eigen::Vector3d::Zero()));
+    ends.fill(std::vector<Eigen::Vector3d>(3,Eigen::Vector3d(.15,0,0)));
+    adjacent.updateTerrain(schedule,lift,touch,starts,ends,.95,1.5);
+    require(!adjacent.executionSwings()->at(0).at(0).corridor.valid,"colliding adjacent-bar fallback certified");
+    require(adjacent.executionSwings()->at(0).at(0).reference.getPosition(1.2).z()<=config.swingHeight+1e-9,
+            "off-path bar reintroduced an unconditional high platform reference");
+    auto residualTerrain=std::make_shared<AdjacentBar>();residualTerrain->support=.002;
+    SwingTrajectoryPlanner residual(config,4);
+    residual.setTerrainInterface(residualTerrain);
+    residual.setLegClearance([](size_t,double,const Eigen::Vector3d&) { return -.01; });
+    residual.updateTerrain(schedule,lift,touch,starts,ends,.95,1.5);
+    require(residual.executionSwings()->at(0).at(0).reference.getPosition(1.2).z()<=config.swingHeight+1e-9,
+            "support-map residual switched the whole swing to a high foot-only curve");
+    class UnobservedLiftOff final : public TerrainInterface {
+     public:
+        double getHeight(double,double) const override { return 0.; }
+        std::vector<TerrainPrism> getPrisms(const Eigen::Vector2d&,const Eigen::Vector2d&) const override {
+            return {{{-2,-2},{2,2},0.},{{.20,-.5},{.23,.5},.12}};
+        }
+        std::vector<TerrainPrism> getCollisionPrisms(const Eigen::Vector2d& low,
+                                                    const Eigen::Vector2d& high) const override {
+            if (high.x()<.025)
+                return {{low,high,std::numeric_limits<double>::quiet_NaN()}};
+            return getPrisms(low,high);
+        }
+    };
+    SwingTrajectoryPlanner unobserved(config,4);
+    unobserved.setTerrainInterface(std::make_shared<UnobservedLiftOff>());
+    unobserved.setLegClearance([](size_t,double,const Eigen::Vector3d&) { return -.01; });
+    unobserved.updateTerrain(schedule,lift,touch,starts,ends,.95,1.5);
+    const auto& degraded=unobserved.executionSwings()->at(0).at(0);
+    require(!degraded.corridor.valid,"unobserved lift-off acquired a whole-leg certificate");
+    require(degraded.reference.getVelocity(1.).norm()<1e-9 &&
+            degraded.reference.getAcceleration(1.4).norm()<1e-7,
+            "unobserved lift-off broke the contact boundary");
+    auto crossingConfig=config;
+    crossingConfig.terrainQpConfig.maxCorrection=.20;
+    crossingConfig.terrainQpConfig.corridorConfig.verticalExtent=.16;
+    crossingConfig.terrainQpConfig.corridorConfig.maxHeight=.25;
+    crossingConfig.terrainQpConfig.checkReference=false;
+    crossingConfig.terrainQpConfig.verifyOutput=false;
+    SwingTrajectoryPlanner crossing(crossingConfig,4);
+    crossing.setTerrainInterface(std::make_shared<AdjacentBar>());
+    crossing.setLegClearance([](size_t,double,const Eigen::Vector3d&) { return -.01; });
+    ends.fill(std::vector<Eigen::Vector3d>(3,Eigen::Vector3d(.30,0,0)));
+    crossing.updateTerrain(schedule,lift,touch,starts,ends,.95,1.5);
+    const auto& footOnly=crossing.executionSwings()->at(0).at(0);
+    require(!footOnly.corridor.valid,"foot-only continuation acquired a calf certificate");
+    const std::vector<TerrainPrism> bar{{{.20,-.5},{.23,.5},.12}};
+    for (int sample=0;sample<=200;++sample) {
+        Eigen::Vector3d centre=footOnly.reference.getPosition(1.+.4*sample/200.);
+        centre.z()+=config.footRadius;
+        require(capsuleTerrainClearance(bar,centre,centre,config.footRadius)>=-1e-4,
+                "calf rejection restored the foot-colliding seed");
+    }
+    require(footOnly.reference.getVelocity(1.).norm()<1e-9 &&
+            footOnly.reference.getVelocity(1.4).norm()<1e-9 &&
+            footOnly.reference.getAcceleration(1.).norm()<1e-7 &&
+            footOnly.reference.getAcceleration(1.4).norm()<1e-7,
+            "foot-only continuation broke the contact boundary");
+    class LowBar final : public TerrainInterface {
+     public:
+        double getHeight(double,double) const override { return 0.; }
+        std::vector<TerrainPrism> getPrisms(const Eigen::Vector2d&,const Eigen::Vector2d&) const override {
+            return {{{-2,-2},{2,2},0.},{{.14,-.5},{.16,.5},.08}};
+        }
+    };
+    SwingTrajectoryPlanner trackingReserve(crossingConfig,4);
+    trackingReserve.setTerrainInterface(std::make_shared<LowBar>());
+    trackingReserve.setLegClearance([](size_t,double,const Eigen::Vector3d&) { return -.01; });
+    trackingReserve.updateTerrain(schedule,lift,touch,starts,ends,.95,1.5);
+    const auto& reserved=trackingReserve.executionSwings()->at(0).at(0);
+    require(reserved.reference.getPosition(1.2).z()>.10 && !reserved.corridor.valid,
+            "nominal near-contact path discarded the existing tracking reserve");
 }
 void obstacleUpdateChecks() {
     class Bar final : public TerrainInterface {
@@ -435,7 +606,7 @@ void disturbanceSweep() {
 int main(int argc, char* argv[]) {
     if (argc == 2 && std::string(argv[1]) == "--admission-sweep") { experimentSweep(); return 0; }
     if (argc == 2 && std::string(argv[1]) == "--disturbance-sweep") { disturbanceSweep(); return 0; }
-    try { replannerChecks(); plannerChecks(); obstacleUpdateChecks(); filterChecks(); }
+    try { replannerChecks(); stateMatchedCorridorChecks(); plannerChecks(); elevatedObstacleReferenceChecks(); obstacleUpdateChecks(); filterChecks(); }
     catch(const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
     std::cout << "swing replan / safety filter self-check passed\n";
 }

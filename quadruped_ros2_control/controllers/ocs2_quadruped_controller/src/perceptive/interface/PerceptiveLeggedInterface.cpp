@@ -18,6 +18,7 @@
 #include <ocs2_centroidal_model/CentroidalModelPinocchioMapping.h>
 #include <ocs2_core/soft_constraint/StateInputSoftConstraint.h>
 #include <ocs2_core/soft_constraint/StateSoftConstraint.h>
+#include <ocs2_core/penalties/penalties/SquaredHingePenalty.h>
 #include <ocs2_pinocchio_interface/PinocchioEndEffectorKinematicsCppAd.h>
 
 
@@ -120,12 +121,28 @@ namespace ocs2::legged_robot
             std::unique_ptr<EndEffectorKinematics<scalar_t>> eeKinematicsPtr = getEeKinematicsPtr({footName}, footName);
             
             // For foot Collision
+            std::unique_ptr<EndEffectorKinematics<scalar_t>> lowerLegKinematics;
+            const auto& swingConfig=reference_manager_ptr_->getSwingTrajectoryPlanner()->getConfig();
+            if (swingConfig.useTerrainPlanning && swingConfig.terrainQpConfig.enableShinSweepConstraint) {
+                lowerLegKinematics=getEeKinematicsPtr(
+                    {"FL_knee","FR_knee","RL_knee","RR_knee"},"SWING_KNEES");
+            }
             std::unique_ptr<FootCollisionConstraint> footCollisionConstraint(
                 new FootCollisionConstraint(*reference_manager_ptr_, *eeKinematicsPtr, signedDistanceFieldPtr_, i,
-                                            0.03));
+                                            0.03,lowerLegKinematics.get()));
+            std::vector<std::unique_ptr<PenaltyBase>> penalties;
+            penalties.push_back(std::move(collisionPenalty));
+            if (lowerLegKinematics) {
+                // Match the existing barrier's negative-clearance curvature,
+                // with zero cost/gradient in the feasible region. A log barrier
+                // on legal stance would continuously repel the supporting leg.
+                for (int row=0;row<2;++row)
+                    penalties.push_back(std::make_unique<SquaredHingePenalty>(
+                        SquaredHingePenalty::Config(1e-2/(1e-3*1e-3),0.0)));
+            }
             problem_ptr_->stateSoftConstraintPtr->add(
                 footName + "_footCollision",
-                std::make_unique<StateSoftConstraint>(std::move(footCollisionConstraint), std::move(collisionPenalty)));
+                std::make_unique<StateSoftConstraint>(std::move(footCollisionConstraint), std::move(penalties)));
 
             
            
@@ -145,13 +162,9 @@ namespace ocs2::legged_robot
         auto sphereKinematicsPtr = std::make_unique<PinocchioSphereKinematics>(
             *pinocchioSphereInterfacePtr_, pinocchioMapping);
 
-        // std::unique_ptr<SphereSdfConstraint> sphereSdfConstraint(
-        //     new SphereSdfConstraint(*sphereKinematicsPtr, signedDistanceFieldPtr_));
-
-
-        //  std::unique_ptr<PenaltyBase> penalty(new RelaxedBarrierPenalty(RelaxedBarrierPenalty::Config(1e-3, 1e-3)));
-        //  problem_ptr_->stateSoftConstraintPtr->add(
-        //      "sdfConstraint", std::unique_ptr<StateCost>(new StateSoftConstraint(std::move(sphereSdfConstraint), std::move(penalty))));
+        // Calf collision is handled by the swing trajectory QP. The dense SDF
+        // sphere cover is kept for visualization; it is not registered as an
+        // all-phase cost because its enclosure also overlaps legal support.
     }
 
     void PerceptiveLeggedInterface::setupReferenceManager(const std::string& taskFile, const std::string& /*urdfFile*/,
@@ -188,6 +201,9 @@ namespace ocs2::legged_robot
         const auto& model = pinocchio_interface_ptr_->getModel();
         manager.setJointLimits(model.lowerPositionLimit.tail(centroidal_model_info_.actuatedDofNum),
                                model.upperPositionLimit.tail(centroidal_model_info_.actuatedDofNum));
+        const auto kneeKinematics = getEeKinematicsPtr(
+            {"FL_knee", "FR_knee", "RL_knee", "RR_knee"}, "SWING_KNEES");
+        manager.setKneeKinematics(*kneeKinematics);
     }
 
     void PerceptiveLeggedInterface::setupPreComputation(const std::string& /*taskFile*/,

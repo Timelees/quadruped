@@ -58,9 +58,9 @@ def available_memory_bytes():
     raise RuntimeError('Cannot determine available memory before launching Gazebo')
 
 
-def override_task(env, source, output, settings, swing_duration=None):
+def override_task(env, source, output, settings, swing_duration=None, body_height=None):
     """Expose an isolated robot description via the ament index."""
-    if not settings and swing_duration is None:
+    if not settings and swing_duration is None and body_height is None:
         return source/'config/ocs2'
     overlay = output.resolve().with_suffix('.profile')
     overlay.mkdir()
@@ -94,6 +94,12 @@ def override_task(env, source, output, settings, swing_duration=None):
         if count != 1:
             raise ValueError(f'Expected one trot switchingTimes block, found {count}')
         gait.write_text(contents)
+    if body_height is not None:
+        reference=config/'reference.info'
+        contents,count=re.subn(r'(?m)^(comHeight\s+)\S+',
+            lambda match: match[1]+str(body_height)+';',reference.read_text())
+        if count!=1: raise ValueError('Expected one comHeight setting')
+        reference.write_text(contents)
     env['AMENT_PREFIX_PATH'] = str(overlay)+os.pathsep+env.get('AMENT_PREFIX_PATH', '')
     return config
 
@@ -103,21 +109,25 @@ def main():
     p.add_argument('--lateral-direction', type=int, choices=[-1, 1], default=1)
     p.add_argument('--output', type=Path, required=True)
     p.add_argument('--seed', type=int, help='Gazebo random seed, paired across modes')
+    p.add_argument('--rviz', action='store_true', help='Show the production RViz robot, terrain, trajectories and safety corridors')
     p.add_argument('--domain', type=int, default=82)
     p.add_argument('--x', type=float, default=None)
     p.add_argument('--y', type=float, default=None)
     p.add_argument('--yaw', type=float, default=0.0, help='Spawn heading in radians')
     p.add_argument('--speed', type=float, default=.5)
     p.add_argument('--swing-duration', type=float, help='Isolated trot half-period [s]; keeps each trial contact schedule fixed')
+    p.add_argument('--body-height', type=float, help='Isolated nominal body height for workspace calibration [m]')
     p.add_argument('--sim-seconds', type=float, default=100.)
     p.add_argument('--target', type=float, help='Override scenario destination for a local obstacle experiment')
     p.add_argument('--swing-update-method', choices=['frozen','direct','admitted'], help='Controlled causal ablation; direct bypasses state admission')
     p.add_argument('--controlled-map-source', choices=['perception','world-truth'], default='perception', help='World-truth is an explicitly labelled mechanism experiment, not perception validation')
+    p.add_argument('--map-visible-from-start', action='store_true', help='Diagnostic world-truth map without late reveal')
     p.add_argument('--controlled-reveal', action='store_true', help='Mask the second bar in controller maps until an LF swing trigger')
     p.add_argument('--reveal-at-x', type=float, default=1.4)
     p.add_argument('--reveal-phase', type=float, default=.25)
     p.add_argument('--reveal-unknown', action='store_true', help='Unknown certificate before reveal; default is a deliberately wrong floor map')
     p.add_argument('--reveal-require-crossing', action='store_true', help='Release only when the current LF swing forecast spans the revealed bar')
+    p.add_argument('--obstacle-passes', type=int, default=1, help='Number of alternating single-obstacle crossings')
     p.add_argument('--hold-seconds', type=float, default=3., help='Continuous destination trot hold')
     p.add_argument('--world', type=Path, help='Static SDF world; an exact copy is saved per trial')
     p.add_argument('--wrench-at-x', type=float, help='Trigger during LF swing after reaching this world X coordinate')
@@ -129,6 +139,8 @@ def main():
     p.add_argument('--corridor-height-error', type=float)
     p.add_argument('--corridor-map-margin', type=float)
     p.add_argument('--corridor-vertical-extent', type=float,help='Isolated corridor search extent; preserves tracking and collision margins')
+    p.add_argument('--corridor-lateral-extent', type=float, help='Isolated lateral corridor search extent in metres')
+    p.add_argument('--corridor-contact-phase', type=float, help='Isolated symmetric contact transition as a fraction of swing')
     p.add_argument('--replan-prediction-delay', type=float,
                    help='Planner prediction horizon before candidate activation [s]; not MRT transport delay')
     p.add_argument('--safety-max-correction', type=float, help='Per-axis safety acceleration correction budget [m/s²]')
@@ -141,6 +153,10 @@ def main():
     p.add_argument('--wrench-force', type=float, default=0., help='Downward force on FL knee [N], isolated Gazebo wrench plugin')
     p.add_argument('--wrench-duration', type=float, default=.06, help='Requested pulse duration in simulation seconds')
     args = p.parse_args()
+    if args.map_visible_from_start and (not args.controlled_reveal or args.controlled_map_source != 'world-truth'):
+        p.error('--map-visible-from-start requires controlled world-truth mapping')
+    if args.obstacle_passes<1 or (args.obstacle_passes>1 and (args.scenario!='obstacle' or args.controlled_reveal or args.target is not None)):
+        p.error('Repeated passes require a single obstacle, default targets and no controlled reveal')
     args.output = args.output.with_suffix('.json')
     if args.output.exists():
         p.error('Output already exists; use a new trial name to preserve previous data')
@@ -158,9 +174,15 @@ def main():
     if not 0 <= args.reveal_phase <= .75: p.error('--reveal-phase must be in [0,.75]')
     if args.swing_duration is not None and (not math.isfinite(args.swing_duration) or not .2 <= args.swing_duration <= .8):
         p.error('--swing-duration must be in [.2,.8] s')
+    if args.body_height is not None and (not math.isfinite(args.body_height) or not .20<=args.body_height<=.32):
+        p.error('--body-height must be in [.20,.32] m')
     if args.target is not None and not math.isfinite(args.target): p.error('--target must be finite')
     if args.corridor_vertical_extent is not None and not .021<args.corridor_vertical_extent<=.3:
         p.error('--corridor-vertical-extent must be in (.021,.3] metres')
+    if args.corridor_lateral_extent is not None and not .021 < args.corridor_lateral_extent <= .3:
+        p.error('--corridor-lateral-extent must be in (.021,.3] metres')
+    if args.corridor_contact_phase is not None and not 0 <= args.corridor_contact_phase < .5:
+        p.error('--corridor-contact-phase must be in [0,.5)')
     if args.y is None:
         args.y = -3.0 if args.scenario == 'course' else (-8.0 if args.scenario == 'flat' else 0.0)
     if args.x is None:
@@ -178,6 +200,10 @@ def main():
         settings['swingOnlineReplanEnabled'] = 'true' if args.online_replan == 'on' else 'false'
     if args.corridor_vertical_extent is not None:
         settings['corridorVerticalExtent']=str(args.corridor_vertical_extent)
+    if args.corridor_lateral_extent is not None:
+        settings['corridorLateralExtent']=str(args.corridor_lateral_extent)
+    if args.corridor_contact_phase is not None:
+        settings['corridorContactPhase']=str(args.corridor_contact_phase)
     if args.replan_prediction_delay is not None:
         if not math.isfinite(args.replan_prediction_delay) or not 0 <= args.replan_prediction_delay <= .1:
             p.error('--replan-prediction-delay must be in [0,.1] s')
@@ -221,19 +247,39 @@ def main():
             p.error('--swing-update-method requires --controlled-reveal and --safety-filter off')
         settings['swingOnlineReplanEnabled'] = 'false' if args.swing_update_method == 'frozen' else 'true'
         settings['swingReplanDirectTestOnly'] = 'true' if args.swing_update_method == 'direct' else 'false'
-    config = override_task(env, description, args.output, settings, args.swing_duration)
+    config = override_task(env, description, args.output, settings, args.swing_duration, args.body_height)
     for name in ['task.info', 'gait.info', 'reference.info']:
         args.output.with_suffix('.'+name).write_text((config/name).read_text())
     for source in [config.parent/'gazebo.yaml', config.parent.parent/'xacro/gazebo.xacro', workspace/'src/quadruped_ros2_control/controllers/ocs2_quadruped_controller/config/elevation_mapping.yaml']:
         args.output.with_suffix('.'+source.name).write_text(source.read_text())
     sources = [description/'config/ocs2'/name for name in ['task.info', 'gait.info', 'reference.info']]
     sources += [description/'xacro/gazebo.xacro', Path(__file__),
+                description/'xacro/const.xacro', description/'xacro/leg.xacro',
                Path(__file__).with_name('scenario_probe.py')]
     controller = workspace/'src/quadruped_ros2_control/controllers/ocs2_quadruped_controller'
     sources += [controller/'src/perceptive/interface/PerceptiveLeggedReferenceManager.cpp',
+                controller/'src/perceptive/interface/ConvexRegionSelector.cpp',
+                controller/'include/ocs2_quadruped_controller/perceptive/interface/ConvexRegionSelector.h',
+                controller/'src/perceptive/common/FootPlacementSafetySet.cpp',
+                controller/'include/ocs2_quadruped_controller/perceptive/common/FootPlacementSafetySet.h',
+                controller/'src/perceptive/interface/PerceptiveLeggedInterface.cpp',
+                controller/'src/perceptive/constraint/FootCollisionConstraint.cpp',
+                controller/'include/ocs2_quadruped_controller/perceptive/constraint/FootCollisionConstraint.h',
                 controller/'src/interface/constraint/SwingTrajectoryQPOptimizer.cpp',
+                controller/'src/interface/LeggedRobotPreComputation.cpp',
+                controller/'src/interface/constraint/NormalVelocityConstraintCppAd.cpp',
+                controller/'include/ocs2_quadruped_controller/interface/constraint/NormalVelocityConstraintCppAd.h',
+                controller/'src/interface/LeggedInterface.cpp',
+                controller/'include/ocs2_quadruped_controller/interface/LeggedInterface.h',
+                controller/'include/ocs2_quadruped_controller/interface/SwitchedModelReferenceManager.h',
+                controller/'include/ocs2_quadruped_controller/interface/cost/LeggedRobotQuadraticTrackingCost.h',
+                controller/'src/interface/constraint/TerrainGeometry.cpp',
+                controller/'include/ocs2_quadruped_controller/interface/constraint/TerrainGeometry.h',
+                controller/'include/ocs2_quadruped_controller/interface/constraint/SwingTrajectoryQPOptimizer.h',
+                controller/'include/ocs2_quadruped_controller/perceptive/interface/PerceptiveLeggedReferenceManager.h',
                 controller/'src/interface/constraint/TerrainSafetyCorridor.cpp',
                 controller/'src/wbc/WeightedWbc.cpp', controller/'src/wbc/WbcBase.cpp',
+                controller/'include/ocs2_quadruped_controller/wbc/WbcBase.h',
                 controller/'launch/gazebo.launch.py', controller/'src/FSM/StateOCS2.cpp', controller/'src/interface/constraint/SwingTrajectoryPlanner.cpp',
                 controller/'src/interface/constraint/SwingOnlineReplanner.cpp',
                 controller/'src/interface/constraint/SwingSafetyFilter.cpp',
@@ -246,14 +292,26 @@ def main():
                 controller/'include/ocs2_quadruped_controller/interface/constraint/SwingOnlineReplanner.h',
                 controller/'include/ocs2_quadruped_controller/interface/constraint/SwingTrajectoryPlanner.h',
                 Path(__file__).with_name('controlled_terrain.py'),
+                workspace/'src/ocs2_ros2/submodules/grid_map_sdf/src/SignedDistanceField.cpp',
+                workspace/'src/ocs2_ros2/submodules/grid_map_sdf/include/grid_map_sdf/SignedDistanceField.hpp',
                 workspace/'src/ocs2_ros2/submodules/plane_segmentation_ros2/convex_plane_decomposition/src/GridMapPreprocessing.cpp']
     manifest = {str(path.resolve().relative_to(workspace)): hashlib.sha256(path.read_bytes()).hexdigest()
                 for path in sources}
     manifest['trial.task.info'] = hashlib.sha256((config/'task.info').read_bytes()).hexdigest()
     manifest['trial.gait.info'] = hashlib.sha256((config/'gait.info').read_bytes()).hexdigest()
+    manifest['trial.reference.info'] = hashlib.sha256((config/'reference.info').read_bytes()).hexdigest()
     binary = workspace/'install/ocs2_quadruped_controller/lib/ocs2_quadruped_controller/libocs2_quadruped_controller.so'
     if binary.is_file():
         manifest[str(binary.relative_to(workspace))] = hashlib.sha256(binary.read_bytes()).hexdigest()
+    # The controller also depends on a shared QP solver. Record it separately:
+    # an unchanged controller digest does not identify a changed solver runtime.
+    for relative in ('install/hpipm_colcon/lib/libhpipm_colcon.so',
+                     'install/hpipm_colcon/lib/libhpipm.so',
+                     'install/ocs2_sqp/lib/libocs2_sqp.a',
+                     'install/ocs2_oc/lib/libocs2_oc.a'):
+        solver_binary = workspace / relative
+        if solver_binary.is_file():
+            manifest[relative] = hashlib.sha256(solver_binary.read_bytes()).hexdigest()
     motor_binary = workspace/'install/gz_quadruped_hardware/lib/libgz_quadruped_plugins.so'
     if motor_binary.is_file():
         manifest[str(motor_binary.relative_to(workspace))] = hashlib.sha256(motor_binary.read_bytes()).hexdigest()
@@ -280,6 +338,9 @@ def main():
             controlled_bars.append([pose[0],size[0],size[2],pose[1],size[1]])
         manifest['trial.controlled_bars'] = controlled_bars
     obstacle = tree.getroot().find(".//model[@name='thin_obstacle']")
+    if obstacle is None and (args.obstacle_height is not None or
+                             (args.controlled_reveal and args.scenario == 'obstacle')):
+        p.error('Single-obstacle overrides require a world containing thin_obstacle')
     if args.obstacle_height is not None:
         obstacle.find('pose').text = f'-1.2 0 {args.obstacle_height/2} 0 0 0'
         for size in obstacle.findall('.//geometry/box/size'):
@@ -303,7 +364,7 @@ def main():
     world = str(destination.with_suffix(''))
     world_file = destination
     obstacle = ET.parse(world_file).getroot().find(".//model[@name='thin_obstacle']")
-    manifest['trial.obstacle'] = {
+    manifest['trial.obstacle'] = None if obstacle is None else {
         'pose': [float(v) for v in obstacle.find('pose').text.split()],
         'collision_box_size': [float(v) for v in obstacle.find('.//collision/geometry/box/size').text.split()],
     }
@@ -312,14 +373,16 @@ def main():
     manifest['trial.world.sdf'] = hashlib.sha256(world_file.read_bytes()).hexdigest()
     manifest['trial.map_sampling'] = dict(near_obstacles_m=.02, elsewhere_m=.10, minimum_time_interval_s=1.0)
     manifest['trial.seed'] = args.seed
+    manifest['trial.rviz'] = args.rviz
     reveal_centre = controlled_bars[0 if args.scenario == 'obstacle' else 1][0] if controlled_bars else 1.8
     manifest['trial.reveal'] = dict(enabled=args.controlled_reveal, phase=args.reveal_phase,
+        visible_from_start=args.map_visible_from_start,
         trigger_x=args.reveal_at_x, unknown=args.reveal_unknown,
         require_crossing=args.reveal_require_crossing,
         mask=[reveal_centre-.2,reveal_centre+.2,*([-.65,.65] if args.scenario == 'obstacle' else [-3.7,-2.3])], source=args.controlled_map_source,
         note='test-only certificate reveal; planar region topology is retained from perception')
     manifest['trial.spawn'] = {'x': args.x, 'y': args.y, 'yaw': args.yaw}
-    manifest['trial.route'] = dict(scenario=args.scenario, target_override=args.target,
+    manifest['trial.route'] = dict(scenario=args.scenario, target_override=args.target, obstacle_passes=args.obstacle_passes,
         normalized_speed=args.speed, lateral_direction=args.lateral_direction,
         hold_seconds=args.hold_seconds, maximum_sim_seconds=args.sim_seconds,
         swing_duration_s=args.swing_duration if args.swing_duration is not None else .4)
@@ -328,9 +391,14 @@ def main():
     with logpath.open('w') as log:
         launch = subprocess.Popen(['ros2','launch','ocs2_quadruped_controller','gazebo.launch.py',
                                    f'world:={world}', f'x:={args.x}', f'y:={args.y}', f'yaw:={args.yaw}',
-                                   'gui:=false','rviz:=false', f'controlled_terrain:={str(args.controlled_reveal).lower()}'] + ([f'seed:={args.seed}'] if args.seed is not None else []),
+                                   'gui:=false',f'rviz:={str(args.rviz).lower()}', f'controlled_terrain:={str(args.controlled_reveal).lower()}'] + ([f'seed:={args.seed}'] if args.seed is not None else []),
                                   env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         try:
+            if args.rviz:
+                # Shares this trial's partition so stop_trial also owns cleanup.
+                subprocess.Popen([sys.executable, str(Path(__file__).with_name('rviz_trial_status.py')),
+                                  '--log', str(logpath), '--manifest', str(args.output.with_suffix('.manifest.json'))],
+                                 env=env, stdout=log, stderr=subprocess.STDOUT)
             deadline = time.monotonic()+60
             while time.monotonic() < deadline:
                 if launch.poll() is not None:
@@ -341,18 +409,25 @@ def main():
                 time.sleep(.2)
             else:
                 raise RuntimeError('Controller activation timeout; see '+str(logpath))
+            cache = re.findall(r'Model-specific AD cache: (\S+)', logpath.read_text(errors='replace'))
+            if cache:
+                manifest['trial.cppad_cache'] = dict(root=cache[-1], libraries={
+                    str(path.relative_to(cache[-1])): hashlib.sha256(path.read_bytes()).hexdigest()
+                    for path in sorted(Path(cache[-1]).glob('*/cppad_generated/*_lib.so'))})
+                args.output.with_suffix('.manifest.json').write_text(json.dumps(manifest, indent=2)+'\n')
             resource_limited = False
             probe = subprocess.Popen([sys.executable, str(Path(__file__).with_name('scenario_probe.py')),
                                     '--scenario', args.scenario, '--output', str(args.output),
                                     '--speed', str(args.speed), '--sim-seconds', str(args.sim_seconds),
                                     '--swing-duration', str(args.swing_duration if args.swing_duration is not None else .4),
-                                    '--hold-seconds', str(args.hold_seconds), '--record-gz-poses', '--wrench-force', str(args.wrench_force),
+                                    '--hold-seconds', str(args.hold_seconds), '--obstacle-passes', str(args.obstacle_passes), '--record-gz-poses', '--wrench-force', str(args.wrench_force),
                                     '--wrench-duration', str(args.wrench_duration), '--lane-y', str(args.y),
                                     '--lateral-direction', str(args.lateral_direction)] +
                                     (['--target',str(args.target)] if args.target is not None else []) +
                                     (['--wrench-at-x', str(args.wrench_at_x)] if args.wrench_at_x is not None else []) +
                                     (['--controlled-reveal','--controlled-map-source',args.controlled_map_source,'--reveal-at-x',str(args.reveal_at_x),'--reveal-phase',str(args.reveal_phase),
                                       '--known-course-bars',json.dumps(controlled_bars)] + (['--reveal-require-crossing'] if args.reveal_require_crossing else []) +
+                                     (['--map-visible-from-start'] if args.map_visible_from_start else []) +
                                      (['--reveal-unknown'] if args.reveal_unknown else []) if args.controlled_reveal else []), env=env)
             while probe.poll() is None and launch.poll() is None:
                 if available_memory_bytes() < memory_reserve:
@@ -417,6 +492,7 @@ def main():
                 result['online_replan'] = args.online_replan
                 result['swing_update_method'] = args.swing_update_method
                 result['controlled_reveal'] = args.controlled_reveal
+                result['map_visible_from_start'] = args.map_visible_from_start
                 result['mrt_transport_start_s'] = args.mrt_delay_start if args.mrt_transport_delay is not None else None
                 result['mrt_transport_delay_s'] = args.mrt_transport_delay
                 result['hold_seconds'] = args.hold_seconds

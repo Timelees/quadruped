@@ -1,0 +1,12 @@
+{
+  "pdf_collision_reports": 18,
+  "collision_verdicts": {
+    "PASS": 18
+  },
+  "alignment_verdicts": {
+    "PASS": 12,
+    "NOT APPLICABLE": 6
+  },
+  "source_warnings_review": "Mathtext actual exported glyph floor passed; \u00b120 mm is a mathematical legend label; PDF/SVG are authoritative line-art outputs with 600 dpi PNG previews, no TIFF requested.",
+  "visual_review": "Figure 7 reviewed panel by panel: common scales, complete grid, failed conditions retained, best segment and complete-curve success definition stated. Historical Fig. 2/6 sources remain frozen and identified."
+}

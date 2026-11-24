@@ -88,6 +88,8 @@ namespace ocs2::legged_robot
             std::vector<convex_plane_decomposition::CgalPoint2d> candidatesInTerrain;
             std::vector<ConvexRegionSelector::FootholdScoreBreakdown> candidateScores;
             size_t selectedIndex = 0;
+            std::vector<bool> candidateAdmissible;
+            std::vector<bool> candidateChecked;
         };
 
         scalar_t computeLocalCost(const ConvexRegionSelector::FootholdScoreBreakdown& breakdown)
@@ -366,8 +368,20 @@ namespace ocs2::legged_robot
             return costs;
         }
 
+        bool candidateIsAdmissible(JointFootholdEvent& event, size_t index,
+                                   const ConvexRegionSelector::FootholdFilter& filter, double now) {
+            if (!event.candidateChecked[index]) {
+                event.candidateAdmissible[index]=!filter || event.standStartTime<=now ||
+                    filter(event.leg,event.standStartTime,event.standFinalTime,
+                           event.candidateScores[index].candidateInWorld);
+                event.candidateChecked[index]=true;
+            }
+            return event.candidateAdmissible[index];
+        }
+
         void optimizeJointFootholdSelection(std::vector<JointFootholdEvent>& events,
-                                            const std::vector<SynchronousEventGroup>& groups)
+                                            const std::vector<SynchronousEventGroup>& groups,
+                                            const ConvexRegionSelector::FootholdFilter& filter, double now)
         {
             if (events.empty() || groups.empty())
             {
@@ -383,7 +397,7 @@ namespace ocs2::legged_robot
                     for (size_t candidateIndex = 0; candidateIndex < event.candidateScores.size(); ++candidateIndex)
                     {
                         const auto score = computeLocalCost(event.candidateScores[candidateIndex]);
-                        if (score < bestScore)
+                        if (score < bestScore && candidateIsAdmissible(event,candidateIndex,filter,now))
                         {
                             bestScore = score;
                             bestIndex = candidateIndex;
@@ -420,7 +434,7 @@ namespace ocs2::legged_robot
                                                               candidateIndex);
                             const scalar_t jointCost = jointCosts.total();
                             const scalar_t totalCost = computeLocalCost(event.candidateScores[candidateIndex]) + jointCost;
-                            if (totalCost < bestScore)
+                            if (totalCost < bestScore && candidateIsAdmissible(event,candidateIndex,filter,now))
                             {
                                 bestScore = totalCost;
                                 bestIndex = candidateIndex;
@@ -646,8 +660,10 @@ namespace ocs2::legged_robot
 
     void ConvexRegionSelector::update(const ModeSchedule& modeSchedule, scalar_t initTime, const vector_t& initState,
                                       TargetTrajectories& targetTrajectories,
-                                      const feet_array_t<vector3_t>* acceptedTouchdowns)
+                                        const feet_array_t<vector3_t>* acceptedTouchdowns,
+                                        const FootholdFilter& footholdFilter)
     {
+        firstUnavailableFootholdTime_=std::numeric_limits<scalar_t>::infinity();
         // Commit touchdown at lift-off, before replacing the map that owns its
         // region pointer. Keep its region through stance too.
         feet_array_t<std::unique_ptr<CommittedFoothold>> retiredFootholds;
@@ -814,6 +830,46 @@ namespace ocs2::legged_robot
                         auto safeProjection = getBestPlanarRegionAtPositionInWorld(
                             nominalFoothold, planarTerrain_.planarRegions, penaltyFunction);
 
+                        // A convex patch on the approach side of a thin bar
+                        // cannot contain a safe landing on the far side. Only
+                        // when its nominal projection fails the calf screen,
+                        // try a bounded set of nearby support projections.
+                        if (safeProjection.regionPtr && footholdFilter && standStartTime>initTime &&
+                            !footholdFilter(leg,standStartTime,standFinalTime,safeProjection.positionInWorld)) {
+                            Eigen::Vector2d direction=
+                                centroidal_model::getNormalizedMomentum(desiredState,info_).head<2>();
+                            if (direction.norm()>.02) {
+                                direction.normalize();
+                                double best=std::numeric_limits<double>::infinity();
+                                for (double offset:{.06,.12,.18,-.06,-.12}) {
+                                    vector3_t query=nominalFoothold;
+                                    query.head<2>()+=offset*direction;
+                                    auto alternative=getBestPlanarRegionAtPositionInWorld(
+                                        query,planarTerrain_.planarRegions,penaltyFunction);
+                                    if (!alternative.regionPtr ||
+                                        (alternative.positionInWorld-nominalFoothold).head<2>().norm()>.18 ||
+                                        !footholdFilter(leg,standStartTime,standFinalTime,alternative.positionInWorld)) continue;
+                                    // Check the actual inset support polygon,
+                                    // not a raw projection on its boundary.
+                                    const auto polygon=foot_placement::shrinkConvexPolygon(
+                                        convex_plane_decomposition::growConvexPolygonInsideShape(
+                                            alternative.regionPtr->boundaryWithInset.boundary,
+                                            alternative.positionInTerrainFrame,static_cast<int>(numVertices_),1.05));
+                                    if (polygon.size()<3) continue;
+                                    auto point=alternative.positionInTerrainFrame;
+                                    if (!convex_plane_decomposition::isInside(point,polygon))
+                                        point=convex_plane_decomposition::projectToClosestPoint(point,polygon);
+                                    alternative.positionInTerrainFrame=point;
+                                    alternative.positionInWorld=convex_plane_decomposition::positionInWorldFrameFromPosition2dInPlane(
+                                        point,alternative.regionPtr->transformPlaneToWorld);
+                                    if (!footholdFilter(leg,standStartTime,standFinalTime,alternative.positionInWorld)) continue;
+                                    const double cost=(alternative.positionInWorld-nominalFoothold).squaredNorm()+
+                                                      penaltyFunction(alternative.positionInWorld);
+                                    if (cost<best) { best=cost; safeProjection=std::move(alternative); }
+                                }
+                            }
+                        }
+
                         jointEvent.projection = safeProjection;
                         jointEvent.nominalFoothold = nominalFoothold;
                         jointEvent.hasLockedFoothold =
@@ -843,7 +899,9 @@ namespace ocs2::legged_robot
                         if (jointEvent.hasValidRegion)
                         {
                             jointEvent.candidatesInTerrain = sampleFootholdCandidates(
-                                safetyPolygon, safeProjection.positionInTerrainFrame);
+                                safetyPolygon, safeProjection.positionInTerrainFrame,
+                                footholdFilter && standStartTime>initTime &&
+                                !footholdFilter(leg,standStartTime,standFinalTime,safeProjection.positionInWorld));
                             if (jointEvent.hasLockedFoothold)
                             {
                                 const auto lockedCandidateInTerrain = positionInPlaneFrameFromPositionInWorld(
@@ -869,6 +927,7 @@ namespace ocs2::legged_robot
                             }
                             jointEvent.candidateScores.reserve(jointEvent.candidatesInTerrain.size());
                             scalar_t bestScore = std::numeric_limits<scalar_t>::infinity();
+                            scalar_t closestLockDistance=std::numeric_limits<scalar_t>::infinity();
                             for (size_t candidateIndex = 0; candidateIndex < jointEvent.candidatesInTerrain.size(); ++candidateIndex)
                             {
                                 auto score = evaluateFootholdCandidate(
@@ -877,14 +936,26 @@ namespace ocs2::legged_robot
                                     desiredState, initState, desiredFootPosition, nominalFoothold, swingDuration,
                                     desiredYawRate);
                                 jointEvent.candidateScores.push_back(score);
-                                if (jointEvent.hasLockedFoothold &&
-                                    (jointEvent.candidateScores.back().candidateInWorld.head<2>() -
-                                     jointEvent.lockedFoothold.head<2>()).norm() <= kLockHardRadius)
+                                // Feasibility is an input to JOINT selection,
+                                // never an independent replacement afterwards.
+                                // Exact lazy feasibility: a candidate whose cost
+                                // cannot improve the incumbent needs no IK query.
+                                jointEvent.candidateAdmissible.push_back(true);
+                                jointEvent.candidateChecked.push_back(false);
+                                const scalar_t lockDistance=(score.candidateInWorld.head<2>()-
+                                    jointEvent.lockedFoothold.head<2>()).norm();
+                                if (jointEvent.hasLockedFoothold && lockDistance<=kLockHardRadius &&
+                                    lockDistance<closestLockDistance &&
+                                    candidateIsAdmissible(jointEvent,candidateIndex,footholdFilter,initTime))
                                 {
+                                    // Select the nearest retained contact, not
+                                    // the last candidate inside the lock radius.
+                                    closestLockDistance=lockDistance;
                                     jointEvent.hasLockedCandidate = true;
                                     jointEvent.lockedCandidateIndex = candidateIndex;
                                 }
-                                if (score.totalCost < bestScore)
+                                if (score.totalCost < bestScore &&
+                                    candidateIsAdmissible(jointEvent,candidateIndex,footholdFilter,initTime))
                                 {
                                     bestScore = score.totalCost;
                                     jointEvent.selectedIndex = candidateIndex;
@@ -910,7 +981,43 @@ namespace ocs2::legged_robot
         }
 
         const auto synchronousGroups = buildSynchronousEventGroups(jointEvents);
-        optimizeJointFootholdSelection(jointEvents, synchronousGroups);
+        optimizeJointFootholdSelection(jointEvents,synchronousGroups,footholdFilter,initTime);
+        for (const auto& event:jointEvents) {
+            // Screen the same future contacts that the swing planner uses.
+            // A shorter independent horizon alternated feasible trot plans
+            // with stop plans for an as-yet-unscreened fixed touchdown.
+            if (event.standStartTime>initTime && footholdFilter &&
+                (event.candidateAdmissible.empty() ||
+                 std::none_of(event.candidateAdmissible.begin(),event.candidateAdmissible.end(),[](bool v){return v;}))) {
+                // A stance starts when the preceding swing ends. Defer that
+                // swing's lift-off, while allowing already flying feet to land.
+                double liftOff=initTime;
+                size_t phase=event.phaseIndex;
+                while (phase>0 && !flags[event.leg][phase-1]) --phase;
+                if (phase>0) liftOff=modeSchedule.eventTimes[phase-1];
+                if (liftOff>=initTime-1e-8)
+                    firstUnavailableFootholdTime_=std::min(firstUnavailableFootholdTime_,liftOff);
+            }
+        }
+        // Preserve the existing foothold hysteresis, but make it a constraint
+        // of joint selection. Overriding a leg after joint optimization changes
+        // the support geometry without giving its partners a chance to adapt.
+        bool retainedContact=false;
+        for (auto& event:jointEvents) {
+            if (!event.hasLockedCandidate || !event.hasLockedFoothold ||
+                !event.candidateAdmissible[event.lockedCandidateIndex]) continue;
+            const auto& locked=event.candidateScores[event.lockedCandidateIndex];
+            const auto& selected=event.candidateScores[event.selectedIndex];
+            const double drift=(selected.candidateInWorld.head<2>()-event.lockedFoothold.head<2>()).norm();
+            if (locked.boundaryDistance>=kLockedCandidateBoundaryThreshold &&
+                (drift>kLockSoftRadius || locked.totalCost<=selected.totalCost+kLockedCandidatePreferenceMargin)) {
+                std::fill(event.candidateAdmissible.begin(),event.candidateAdmissible.end(),false);
+                std::fill(event.candidateChecked.begin(),event.candidateChecked.end(),true);
+                event.candidateAdmissible[event.lockedCandidateIndex]=true;
+                retainedContact=true;
+            }
+        }
+        if (retainedContact) optimizeJointFootholdSelection(jointEvents,synchronousGroups,footholdFilter,initTime);
 
         for (size_t leg = 0; leg < info_.numThreeDofContacts; ++leg)
         {
@@ -932,25 +1039,9 @@ namespace ocs2::legged_robot
                 vector3_t selectedFoothold = selectedProjection.positionInWorld;
                 if (jointEvent.hasValidRegion && !jointEvent.candidateScores.empty())
                 {
-                    if (jointEvent.hasLockedCandidate && jointEvent.lockedCandidateIndex < jointEvent.candidateScores.size())
-                    {
-                        const auto& selectedScore = jointEvent.candidateScores[jointEvent.selectedIndex];
-                        const auto& lockedScore = jointEvent.candidateScores[jointEvent.lockedCandidateIndex];
-                        const scalar_t selectedDrift = jointEvent.hasLockedFoothold
-                                                          ? (selectedScore.candidateInWorld.head<2>() -
-                                                             jointEvent.lockedFoothold.head<2>()).norm()
-                                                          : 0.0;
-                        const bool keepLockedCandidate = jointEvent.hasLockedFoothold &&
-                                                         lockedScore.boundaryDistance >= kLockedCandidateBoundaryThreshold &&
-                                                         (selectedDrift > kLockSoftRadius ||
-                                                          lockedScore.totalCost <= selectedScore.totalCost +
-                                                              kLockedCandidatePreferenceMargin);
-                        if (keepLockedCandidate)
-                        {
-                            jointEvent.selectedIndex = jointEvent.lockedCandidateIndex;
-                        }
-                    }
-
+                    // Lock deviation is already part of the local cost. A
+                    // post-hoc locked override would invalidate joint support
+                    // costs just like a post-hoc calf replacement.
                     selectedProjection.positionInTerrainFrame = jointEvent.candidatesInTerrain[jointEvent.selectedIndex];
                     selectedProjection.positionInWorld =
                         jointEvent.candidateScores[jointEvent.selectedIndex].candidateInWorld;
@@ -1107,7 +1198,8 @@ namespace ocs2::legged_robot
 
     std::vector<convex_plane_decomposition::CgalPoint2d> ConvexRegionSelector::sampleFootholdCandidates(
         const convex_plane_decomposition::CgalPolygon2d& convexPolygon,
-        const convex_plane_decomposition::CgalPoint2d& projectedPointInTerrain) const
+        const convex_plane_decomposition::CgalPoint2d& projectedPointInTerrain,
+        bool localCollisionAlternatives) const
     {
         std::vector<convex_plane_decomposition::CgalPoint2d> candidates;
         if (convexPolygon.size() < 3)
@@ -1134,6 +1226,12 @@ namespace ocs2::legged_robot
         };
 
         tryAddCandidate(projectedPointInTerrain);
+        if (localCollisionAlternatives) {
+            for (double offset:{-.12,-.09,-.06,-.03,.03,.06,.09,.12}) {
+                tryAddCandidate({projectedPointInTerrain.x()+offset,projectedPointInTerrain.y()});
+                tryAddCandidate({projectedPointInTerrain.x(),projectedPointInTerrain.y()+offset});
+            }
+        }
         tryAddCandidate(centroid);
         tryAddCandidate(convex_plane_decomposition::getPointOnLine(centroid, projectedPointInTerrain, 0.2));
         tryAddCandidate(convex_plane_decomposition::getPointOnLine(centroid, projectedPointInTerrain, 0.5));

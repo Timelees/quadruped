@@ -2,6 +2,7 @@
 
 #include <ocs2_core/Types.h>
 
+#include <array>
 #include <functional>
 #include <limits>
 
@@ -32,9 +33,18 @@ struct SwingTrajectoryQpConfig {
     // Body envelope F behind the foot: a trailing calf bound sampled at these
     // horizontal distances, tilted by tan(theta) to follow the shank. Scaled by
     // the same C2 envelope so a touchdown next to a riser stays feasible.
+    // Optional legacy direction envelope. Production uses IK-derived calf
+    // collision height sections through HeightBounds instead.
     double calfLength = 0.09;
     double calfSlope = 0.6;
     int calfSamples = 3;
+    bool enableShinSweepConstraint = true;
+    // Cyberdog URDF: 16x16 mm box + 5.5 mm foot-frame axis offset;
+    // knee enclosure also includes the offset 16 mm rubber sphere.
+    // guardrail: capsule enclosures; configure these for a different robot.
+    double shinRadius = 0.0185;
+    double kneeRadius = 0.029;
+    double shinClearanceMargin = 0.008;
     // Position correction box, and physical per-axis TOTAL trajectory derivatives.
     double maxCorrection = 0.10;
     double maxVelocity = 2.0;
@@ -55,10 +65,19 @@ struct SwingTrajectoryQpConfig {
     CorridorConfig corridorConfig;
 };
 
+struct LegClearanceResult {
+    double distance;
+    bool observed;
+    LegClearanceResult(double distance, bool observed = true) : distance(distance), observed(observed) {}
+};
+
 class SwingTrajectoryQpOptimizer {
    public:
     struct OptimizedTrajectory {
         std::shared_ptr<BSpline> bspline;
+        // Degraded continuation after whole-leg rejection. All original foot-QP
+        // rows and derivative bounds hold, but this is NOT a calf certificate.
+        std::shared_ptr<BSpline> footFeasibleFallback;
         scalar_t startTime = 0.0, endTime = 0.0;
         bool solved = false;
         double correctionCost = 0.0;
@@ -71,21 +90,23 @@ class SwingTrajectoryQpOptimizer {
         bool valid() const { return solved && static_cast<bool>(bspline); }
     };
     using HeightBounds = std::function<Eigen::Vector2d(double, const Eigen::Vector3d&)>;
+    using CollisionClearance = std::function<LegClearanceResult(double, const Eigen::Vector3d&)>;
     SwingTrajectoryQpOptimizer(SwingTrajectoryQpConfig config, std::shared_ptr<TerrainInterface> terrain);
     OptimizedTrajectory optimizeSwingTrajectory(const BSpline& reference, scalar_t start, scalar_t end,
                                                 const Eigen::Vector3d& liftOff,
                                                 const Eigen::Vector3d& touchDown,
-                                                const HeightBounds& workspace = {}, TerrainMapTiming map = {}) const;
+                                                const HeightBounds& workspace = {}, TerrainMapTiming map = {},
+                                                const CollisionClearance& legClearance = {}) const;
     const SwingTrajectoryQpConfig& getConfig() const { return config_; }
 
    private:
-    // Lower bound on foot-centre z at one surface point: terrain envelope behind
-    // the foot (calf), terrain under it, plus corridor margins, blended toward
-    // referenceZ by the contact envelope so fixed contact rows stay feasible.
-    // footTerrain is the height queried at the fixed horizontal hull vertex.
+    // Surface-reference Z bound (foot centre minus radius). Only a local support
+    // residual uses the C2 contact envelope; other occupied terrain stays hard.
     double terrainLowerBound(const Eigen::Vector2d& xy, const Eigen::Vector2d& heading, double envelope,
-                             double contactHeight, double footTerrain) const;
-    bool solveQp(const Eigen::MatrixXd& hessian, const Eigen::MatrixXd& constraints,
+                             double contactHeight, const Eigen::Vector3d& support,
+                             bool& completeCoverage) const;
+    bool solveQp(const Eigen::MatrixXd& hessian, const Eigen::VectorXd& gradient,
+                 const Eigen::MatrixXd& constraints,
                  const Eigen::VectorXd& lowerBounds, const Eigen::VectorXd& reference,
                  Eigen::VectorXd& solution, int& iterations) const;
     void sampleReferenceTrajectoryToControlPoints(const BSpline& reference, scalar_t start, scalar_t end,
@@ -94,5 +115,8 @@ class SwingTrajectoryQpOptimizer {
                                                   std::vector<Eigen::Vector3d>& points) const;
     std::shared_ptr<TerrainInterface> terrainInterface_;
     SwingTrajectoryQpConfig config_;
+    // Immutable normalized bases shared by every swing of this optimizer.
+    Eigen::MatrixXd fitBasis_, constraintBasis_;
+    std::array<Eigen::MatrixXd, 4> derivativeGram_;
 };
 }  // namespace ocs2::legged_robot

@@ -5,6 +5,7 @@
 #include <gz_quadruped_hardware/actuator.hpp>
 #include "ocs2_quadruped_controller/interface/constraint/SwingTrajectoryPlanner.h"
 #include "ocs2_quadruped_controller/perceptive/synchronize/PlanarTerrainReceiver.h"
+#include "ocs2_quadruped_controller/perceptive/interface/ConvexRegionSelector.h"
 
 using namespace ocs2;
 using namespace ocs2::legged_robot;
@@ -18,6 +19,285 @@ class Flat final : public TerrainInterface {
         return {{{-2,-2},{2,2},height}};
     }
 };
+class FixedFeet final : public EndEffectorKinematics<double> {
+ public:
+    FixedFeet* clone() const override { return new FixedFeet; }
+    const std::vector<std::string>& getIds() const override {
+        static const std::vector<std::string> ids{"LF","RF","LH","RH"}; return ids;
+    }
+    std::vector<vector3_t> getPosition(const vector_t& s) const override {
+        return {{s[6],s[7]-.1,0},{s[6],s[7]+.1,0},{s[6],s[7]-.1,0},{s[6],s[7]+.1,0}};
+    }
+    std::vector<VectorFunctionLinearApproximation> getPositionLinearApproximation(const vector_t&) const override { throw std::logic_error("unused"); }
+    std::vector<vector3_t> getVelocity(const vector_t&,const vector_t&) const override { throw std::logic_error("unused"); }
+    std::vector<vector3_t> getOrientationError(const vector_t&,const std::vector<quaternion_t>&) const override { throw std::logic_error("unused"); }
+    std::vector<VectorFunctionLinearApproximation> getVelocityLinearApproximation(const vector_t&,const vector_t&) const override { throw std::logic_error("unused"); }
+    std::vector<VectorFunctionLinearApproximation> getOrientationErrorLinearApproximation(const vector_t&,const std::vector<quaternion_t>&) const override { throw std::logic_error("unused"); }
+};
+double integratedJerk(const BSpline& curve,double start,double end) {
+    double cost=0;
+    constexpr int samples=4000;
+    for (int i=0;i<samples;++i) {
+        const double time=start+(end-start)*(i+.5)/samples;
+        cost+=curve.generateSplineDerivativeBasis(Eigen::VectorXd::Constant(1,time),3)
+            .operator*(curve.getControlPoints()).squaredNorm();
+    }
+    return cost*(end-start)/samples;
+}
+void planningPlaneExecutionCheck() {
+    TerrainSafetyCorridor corridor;
+    corridor.valid=true;corridor.start=0;corridor.end=1;
+    CorridorPolytope cell;cell.start=0;cell.end=1;
+    cell.halfSpaces.push_back({-Eigen::Vector3d::UnitZ(),0,-.02});
+    // Both local planning bounds would fail the fixed-space barrier entry
+    // test. Neither describes foot-obstacle double-integrator dynamics.
+    cell.halfSpaces.push_back({Eigen::Vector3d::UnitX(),-.1,-.12,0,
+        CorridorPlaneSource::SearchBoundary});
+    cell.halfSpaces.push_back({Eigen::Vector3d::UnitY(),-.1,-.12,0,
+        CorridorPlaneSource::LowerLeg});
+    corridor.cells.push_back(cell);
+    SafetyFilterConfig config;config.enabled=true;config.tubeEnabled=false;
+    SwingSafetyFilter::FootState state;state.position={0,0,.2};
+    const auto result=SwingSafetyFilter(config).filter(corridor,state,Eigen::Vector3d::Zero(),.5,.005);
+    require(result.active() && result.correction.norm()<1e-10,
+        "local planning planes interfered with unobstructed foot execution");
+    state.position.z()=-.01;
+    require(SwingSafetyFilter(config).filter(corridor,state,Eigen::Vector3d::Zero(),.5,.005).status==
+        SafetyFilterStatus::BarrierEntry,"physical foot obstacle was dropped with planning bounds");
+}
+void directCalfQpCheck() {
+    auto terrain=std::make_shared<Flat>();
+    SwingTrajectoryQpConfig config;config.maxCorrection=.2;config.maxVelocity=3;
+    const auto reference=createSwingHeightBSpline(3,3.4,0,0,.085,0,0);
+    // Foot clears the floor. The synthetic whole-calf gap still needs more
+    // lift, and must be imposed without any collision-aware height callback.
+    auto calf=[](double t,const Eigen::Vector3d& p) {
+        const double phase=(t-3)/.4;
+        return p.z()-.11*std::pow(std::sin(M_PI*phase),2);
+    };
+    const auto result=SwingTrajectoryQpOptimizer(config,terrain).optimizeSwingTrajectory(
+        reference,3,3.4,reference.getPosition(3),reference.getPosition(3.4),{},{},calf);
+    require(result.valid(),"direct calf constraints required a collision height search");
+    for (int i=0;i<=40;++i) {
+        const double t=3+.4*i/40.;
+        require(calf(t,result.bspline->getPosition(t))>=-1e-4,"direct calf QP left a collision");
+    }
+    require(result.bspline->getPosition(3.2).z()>.10,"whole-calf constraint was ignored");
+    const auto rejected=SwingTrajectoryQpOptimizer(config,terrain).optimizeSwingTrajectory(
+        reference,3,3.4,reference.getPosition(3),reference.getPosition(3.4),{},{},
+        [](double,const Eigen::Vector3d&){return -.01;});
+    require(!rejected.valid(),"flat clearance Jacobian silently accepted a collision");
+}
+void contactResidualQpCheck() {
+    auto terrain=std::make_shared<Flat>();
+    SwingTrajectoryQpConfig config;
+    config.calfLength=0;
+    config.safetyCorridorEnabled=true;
+    config.corridorConfig.contactPhase=.25;
+    config.verifyOutput=false;
+    config.checkReference=false;
+    for (double clearance:{0.,.03})
+      for (double residual:{.000212005,.002,-.002}) for (bool reverse:{false,true}) {
+        config.groundClearance=clearance;
+        terrain->height=residual;
+        const double lift=reverse ? residual : 0.;
+        const double land=reverse ? 0. : residual;
+        auto reference=createSwingHeightBSpline(3,3.4,lift,0,.085+residual,land,0);
+        const auto z=reference.getControlPoints().col(2).eval();
+        const Eigen::VectorXd progress=(Eigen::VectorXd(7)<<0,0,0,.5,1,1,1).finished();
+        reference.setControlPoints(.2*progress,Eigen::VectorXd::Zero(7),z);
+        const auto result=SwingTrajectoryQpOptimizer(config,terrain).optimizeSwingTrajectory(
+            reference,3,3.4,reference.getPosition(3),reference.getPosition(3.4));
+        require(result.valid(),"local support-map residual made a C2 swing QP infeasible");
+        for (double t:{3.,3.4}) {
+            require((result.bspline->getPosition(t)-reference.getPosition(t)).norm()<1e-9,
+                    "support residual changed a fixed contact position");
+            require(result.bspline->getVelocity(t).norm()<1e-8 &&
+                    result.bspline->getAcceleration(t).norm()<1e-6,
+                    "support residual broke contact C2 continuity");
+        }
+        require(result.corridorCertified,"support residual removed the noncontact corridor certificate");
+    }
+    terrain->height=.02;
+    const auto blocked=createSwingHeightBSpline(3,3.4,0,0,.085,.02,0);
+    require(!SwingTrajectoryQpOptimizer(config,terrain).optimizeSwingTrajectory(
+        blocked,3,3.4,blocked.getPosition(3),blocked.getPosition(3.4)).valid(),
+        "a raised obstacle was released as local support-map error");
+}
+class PartlyObserved final : public TerrainInterface {
+ public:
+    double getHeight(double,double) const override { return 0; }
+    std::vector<TerrainPrism> getPrisms(const Eigen::Vector2d&,const Eigen::Vector2d&) const override {
+        return {{{-2,-2},{2,2},0},{{.14,-.02},{.16,.02},.10},
+                {{.14,-.01},{.16,.01},std::numeric_limits<double>::quiet_NaN()}};
+    }
+};
+void checkCalfTrackingTube() {
+    Eigen::Matrix3d foot=Eigen::Matrix3d::Identity(),knee=foot;
+    foot(0,0)=2;foot(1,1)=.5;
+    const double margin=lowerLegTrackingMargin(foot,knee,.02);
+    require(std::abs(margin-.04)<1e-12,"Foot error amplification was not transferred to the calf.");
+    for (double alpha:{0.,.2,.6,1.})
+        for (const vector3_t& error:std::vector<vector3_t>{{.02,0,0},{0,.02,0},{0,0,.02},{.012,.016,0}})
+            require((((1-alpha)*Eigen::Matrix3d::Identity()+alpha*knee*foot.inverse())*error).norm()
+                    <=margin+1e-12,"Calf interior escaped the local tracking envelope.");
+    require(std::abs(lowerLegTrackingMargin(foot,.1*knee,.02)-.02)<1e-12,
+            "Calf tracking envelope omitted its foot endpoint.");
+    foot.row(2).setZero();
+    require(!std::isfinite(lowerLegTrackingMargin(foot,knee,.02)),
+            "Singular IK was accepted as a finite tracking envelope.");
+}
+void checkObservedObstacleFallback() {
+    SwingTrajectoryQpConfig config;
+    config.safetyCorridorEnabled=true;
+    config.corridorConfig.verticalExtent=.2;
+    config.maxCorrection=.2;config.maxVelocity=3;
+    config.calfLength=0;
+    config.checkReference=config.verifyOutput=false;
+    const auto terrain=std::make_shared<PartlyObserved>();
+    auto reference=createSwingHeightBSpline(0,.4,0,0,.085,0,0);
+    const auto z=reference.getControlPoints().col(2).eval();
+    const Eigen::VectorXd progress=(Eigen::VectorXd(7)<<0,0,0,.5,1,1,1).finished();
+    reference.setControlPoints(.30*progress,Eigen::VectorXd::Zero(7),z);
+    int calfQueries=0;
+    const auto result=SwingTrajectoryQpOptimizer(config,terrain).optimizeSwingTrajectory(
+        reference,0,.4,reference.getPosition(0),reference.getPosition(.4),{},{},
+        [&](double time,const Eigen::Vector3d& point) -> LegClearanceResult {
+            ++calfQueries;
+            return {time>.18 && time<.22 ? point.z()-.17 :
+                std::numeric_limits<double>::infinity(),false};
+        });
+    require(result.valid() && calfQueries>=41,
+        "Unknown coverage bypassed known-obstacle/calf trajectory optimization.");
+    require(!result.corridorCertified && !result.corridor.valid && result.corridor.hasUnknownTerrain,
+        "Partial terrain coverage was promoted to a safety certificate.");
+    require(result.bspline->getPosition(.2).z()>=.17-1e-4,
+        "Unknown coverage discarded a correctable known calf collision.");
+    require(result.bspline->getVelocity(0).norm()<1e-8 && result.bspline->getAcceleration(.4).norm()<1e-6,
+        "Observed-obstacle fallback lost its C2 contact boundary.");
+    const auto rejected=SwingTrajectoryQpOptimizer(config,terrain).optimizeSwingTrajectory(
+        reference,0,.4,reference.getPosition(0),reference.getPosition(.4),{},{},
+        [](double,const Eigen::Vector3d&) { return -.01; });
+    require(!rejected.valid() && !rejected.corridorCertified && rejected.footFeasibleFallback,
+        "Failed calf refinement lost the known-obstacle foot continuation.");
+    require(reference.getPosition(.2).z()<.10 && rejected.footFeasibleFallback->getPosition(.2).z()>.12,
+        "Whole-leg failure restored the obstacle-intersecting seed.");
+    bool strictExportRejected=false;
+    try { corridorControlPointConstraints(result.corridor); }
+    catch (const std::invalid_argument&) { strictExportRejected=true; }
+    require(strictExportRejected,"Incomplete planning cells escaped the strict certificate export.");
+    double bound;
+    bool coverage=true;
+    bound=terrain->getSphereClearanceUpperBound({.15,0},{.15,0},.019,&coverage);
+    require(!coverage && std::isfinite(bound),"Partial sphere query lost observed terrain or unknown status.");
+    bool strictSphereRejected=false;
+    try { terrain->getSphereClearanceUpperBound({.15,0},{.15,0},.019); }
+    catch (const TerrainUnavailable&) { strictSphereRejected=true; }
+    require(strictSphereRejected,"Strict sphere coverage silently accepted unknown terrain.");
+}
+void checkLazyWorkspaceCuts() {
+    SwingTrajectoryQpConfig config;
+    config.numCurveSamples = 60;
+    config.verbose = config.checkReference = config.verifyOutput = false;
+    SwingTrajectoryQpOptimizer optimizer(config, std::make_shared<Flat>());
+    const auto reference = createSwingHeightBSpline(0, .4, 0, 0, .085, 0, 0);
+    int sections = 0, checks = 0;
+    const auto workspace = [&](double, const Eigen::Vector3d&) -> Eigen::Vector2d {
+        ++sections;
+        return {-.01, .3};
+    };
+    auto result = optimizer.optimizeSwingTrajectory(reference, 0, .4,
+        Eigen::Vector3d::Zero(), Eigen::Vector3d::Zero(), workspace, {},
+        [&](double, const Eigen::Vector3d&) { ++checks; return .01; });
+    require(result.valid() && checks >= 41 && sections == 0,
+            "Reachable full-leg curve repeated global workspace boundary searches.");
+    sections = checks = 0;
+    result = optimizer.optimizeSwingTrajectory(reference, 0, .4,
+        Eigen::Vector3d::Zero(), Eigen::Vector3d::Zero(), workspace, {},
+        [&](double, const Eigen::Vector3d&) {
+            ++checks;
+            return -std::numeric_limits<double>::infinity();
+        });
+    require(!result.valid() && sections > 0 && checks > 0,
+            "Unreachable full-leg curve bypassed workspace restoration or final verification.");
+}
+
+void smoothObjectiveCheck() {
+    auto terrain=std::make_shared<Flat>();
+    SwingTrajectoryQpConfig config;
+    config.maxCorrection=.2;config.maxVelocity=3;
+    BSpline reference(5);
+    Eigen::VectorXd z=Eigen::VectorXd::Constant(11,.12);
+    z.head(3).setZero();z.tail(3).setZero();
+    reference.setControlPoints(Eigen::VectorXd::Zero(11),Eigen::VectorXd::Zero(11),z);
+    reference.setKnots(reference.generateKnots(11,3,3.4));
+    const auto result=SwingTrajectoryQpOptimizer(config,terrain).optimizeSwingTrajectory(
+        reference,3,3.4,reference.getPosition(3),reference.getPosition(3.4));
+    require(result.valid(),"minimum-jerk fixture rejected");
+    require(integratedJerk(*result.bspline,3,3.4)<.98*integratedJerk(reference,3,3.4),
+        "feasible curve bypassed total jerk optimization");
+    require(result.bspline->getPosition(3.2).z()>=reference.getPosition(3.2).z()-1e-8,
+        "smoothing erased required foot lift");
+    for (double t:{3.,3.4}) {
+        require((result.bspline->getPosition(t)-reference.getPosition(t)).norm()<1e-8,"contact moved");
+        require((result.bspline->getVelocity(t)-reference.getVelocity(t)).norm()<1e-7,"contact velocity moved");
+        require((result.bspline->getAcceleration(t)-reference.getAcceleration(t)).norm()<1e-6,"contact acceleration moved");
+    }
+    for (int i=6;i<result.bspline->getControlPoints().rows();++i) {
+        const double t=result.bspline->getKnots()[i];
+        require((result.bspline->getAcceleration(t-1e-8)-result.bspline->getAcceleration(t+1e-8)).norm()<.001,
+            "interior acceleration discontinuity");
+    }
+    config.numCurveSamples=120;
+    const auto dense=SwingTrajectoryQpOptimizer(config,terrain).optimizeSwingTrajectory(
+        reference,3,3.4,reference.getPosition(3),reference.getPosition(3.4));
+    require(dense.valid() && (dense.bspline->getControlPoints()-result.bspline->getControlPoints()).norm()<1e-7,
+        "sampling count changed integrated objective");
+}
+void footholdRegionCheck() {
+    auto terrain=std::make_shared<convex_plane_decomposition::PlanarTerrain>();
+    for (const auto& bounds:std::vector<Eigen::Vector2d>{{-.6,.10},{.14,.6}}) {
+        convex_plane_decomposition::CgalPolygon2d polygon;
+        polygon.push_back({bounds[0],-.8}); polygon.push_back({bounds[1],-.8});
+        polygon.push_back({bounds[1],.8}); polygon.push_back({bounds[0],.8});
+        convex_plane_decomposition::PlanarRegion region;
+        region.boundaryWithInset.boundary=convex_plane_decomposition::CgalPolygonWithHoles2d(polygon);
+        region.boundaryWithInset.insets.push_back(region.boundaryWithInset.boundary);
+        region.bbox2d=polygon.bbox(); region.transformPlaneToWorld=Eigen::Isometry3d::Identity();
+        terrain->planarRegions.push_back(region);
+    }
+    CentroidalModelInfo info{}; info.numThreeDofContacts=4; info.actuatedDofNum=12; info.stateDim=24;
+    FixedFeet feet;
+    ConvexRegionSelector selector(info,terrain,feet,8);
+    vector_t state=vector_t::Zero(24); state[0]=.1; state[8]=.28;
+    TargetTrajectories targets({0.,1.4},{state,state},{});
+    ModeSchedule schedule; schedule.eventTimes={-1.,.1,.5,.9,1.3};
+    schedule.modeSequence={15,15,0,15,0,15};
+    // A collision screen that accepts every foothold must leave the ordinary
+    // joint selection and its repeated-update hysteresis unchanged.
+    ConvexRegionSelector ordinary(info,terrain,feet,8), screened(info,terrain,feet,8);
+    int queries=0;
+    for (double now:{0.,.02,.07}) {
+        ordinary.update(schedule,now,state,targets);
+        screened.update(schedule,now,state,targets,nullptr,
+            [&](size_t,double,double,const vector3_t&) { ++queries;return true; });
+        for (size_t leg=0;leg<4;++leg)
+            require((ordinary.getProjection(leg,.7).positionInWorld-
+                     screened.getProjection(leg,.7).positionInWorld).norm()<1e-12,
+                    "Obstacle-free calf screening changed joint foothold selection or hysteresis.");
+    }
+    require(queries>0,"Neutral foothold screen was not exercised.");
+    selector.update(schedule,0.,state,targets,nullptr,
+        [](size_t,double,double,const vector3_t& p) { return p.x()>.15 && p.x()<.35; });
+    for (size_t leg=0;leg<4;++leg) {
+        const auto projection=selector.getProjection(leg,.7);
+        require(projection.positionInWorld.x()>.15 && projection.positionInWorld.x()<.35,
+                "calf screen stayed in an infeasible approach-side polygon");
+        require(projection.regionPtr && projection.regionPtr->bbox2d.xmin()>.1,
+                "alternative foothold retained the old support region");
+    }
+
+}
 class FakeMrt final : public MRT_BASE {
  public:
     void resetMpcNode(const TargetTrajectories&) override {}
@@ -122,6 +402,42 @@ void mapCheck() {
     bool rejected=false;
     try { query.getPrisms({-.1,-.1},{.1,.1}); } catch(const TerrainUnavailable&) { rejected=true; }
     require(rejected,"inpainted unknown patch admitted");
+
+    const auto patch=query.getCollisionPrisms({0,0},{0,0}).front();
+    map.atPosition(certifiedElevationLayer("elevation"),patch.minXY)=.12;
+    const auto partial=query.getCollisionPrisms({0,0},{0,0});
+    require(std::any_of(partial.begin(),partial.end(),[](const auto& p) {
+        return std::isfinite(p.height) && p.height>=.12-1e-7;
+    }),"one unknown map corner erased an observed obstacle from planning");
+    require(std::any_of(partial.begin(),partial.end(),[](const auto& p) {
+        return std::isnan(p.height);
+    }),"partly observed map patch lost its unknown collision column");
+    rejected=false;
+    try { query.getPrisms({0,0},{0,0}); } catch(const TerrainUnavailable&) { rejected=true; }
+    require(rejected,"partly observed obstacle was promoted to complete coverage");
+
+    grid_map::GridMap observed({"elevation"});
+    observed.setGeometry(grid_map::Length(1,1),.1);
+    observed.get("elevation").setConstant(.12);
+    observed.atPosition("elevation",{-.3,0})=std::numeric_limits<float>::quiet_NaN();
+    observed.setTimestamp(1000000000ULL);
+    PlanarTerrainReceiver::preserveObservationLayer(observed,"elevation");
+    PlanarTerrainReceiver::retainRecentObservations(observed,nullptr,"elevation",4.0);
+    auto occluded=observed;
+    occluded.move({.1,0});
+    occluded.get(certifiedElevationLayer("elevation")).setConstant(std::numeric_limits<float>::quiet_NaN());
+    occluded.setTimestamp(2000000000ULL);
+    PlanarTerrainReceiver::retainRecentObservations(occluded,&observed,"elevation",4.0);
+    require(std::abs(occluded.atPosition(certifiedElevationLayer("elevation"),{0,0})-.12)<1e-6,
+            "rolling-map occlusion lost a recent observed obstacle");
+    require(!std::isfinite(occluded.atPosition(certifiedElevationLayer("elevation"),{-.3,0})),
+            "observation memory filled never-observed terrain");
+    auto expired=occluded;
+    expired.get(certifiedElevationLayer("elevation")).setConstant(std::numeric_limits<float>::quiet_NaN());
+    expired.setTimestamp(6000000000ULL);
+    PlanarTerrainReceiver::retainRecentObservations(expired,&occluded,"elevation",4.0);
+    require(!std::isfinite(expired.atPosition(certifiedElevationLayer("elevation"),{0,0})),
+            "reused observation refreshed its age instead of expiring");
 }
 void activationCheck() {
     SwingTrajectoryPlanner::Config config;config.useTerrainPlanning=true;config.replanConfig.enabled=true;
@@ -154,6 +470,53 @@ void activationCheck() {
     auto result=optimizer.optimizeSwingTrajectory(reference,3,3.4,reference.getPosition(3),reference.getPosition(3.4));
     require(result.valid(),"physical derivative constrained baseline rejected");
     require(result.derivativeBounds.row(1).maxCoeff()<=config.terrainQpConfig.maxAcceleration+1e-7,"initial acceleration bound");
+    const auto calfRejected=optimizer.optimizeSwingTrajectory(reference,3,3.4,
+        reference.getPosition(3),reference.getPosition(3.4),{}, {},
+        [](double time,const Eigen::Vector3d&) { return std::abs(time-3.2)<.02 ? -.01 : .1; });
+    require(!calfRejected.valid() && !calfRejected.corridorCertified,
+            "foot-safe trajectory with calf collision admitted");
+    require(static_cast<bool>(calfRejected.footFeasibleFallback),
+            "whole-leg rejection discarded the foot-feasible continuation");
+    const auto& continuation=*calfRejected.footFeasibleFallback;
+    for (double t:{3.,3.4})
+        require((continuation.getPosition(t)-reference.getPosition(t)).norm()<1e-8 &&
+                (continuation.getVelocity(t)-reference.getVelocity(t)).norm()<1e-8 &&
+                (continuation.getAcceleration(t)-reference.getAcceleration(t)).norm()<1e-7,
+                "foot-feasible continuation changed the contact C2 contract");
+    Eigen::VectorXd q(3*continuation.getControlPoints().rows());
+    const auto controls=continuation.getControlPoints();q<<controls.col(0),controls.col(1),controls.col(2);
+    const auto rows=corridorControlPointConstraints(calfRejected.corridor,true);
+    require((rows.A*q-rows.b).maxCoeff()<1e-6,
+            "degraded continuation lost the full foot-corridor rows");
+    for (double failure:{-std::numeric_limits<double>::infinity(),
+                         std::numeric_limits<double>::quiet_NaN()}) {
+        const auto unreachable=optimizer.optimizeSwingTrajectory(reference,3,3.4,
+            reference.getPosition(3),reference.getPosition(3.4),{}, {},
+            [failure](double time,const Eigen::Vector3d&) {
+                return time>3.38 ? failure : (std::abs(time-3.2)<.02 ? -.01 : .1);
+            });
+        require(!unreachable.valid() && !unreachable.footFeasibleFallback,
+                "early calf rejection retained a later unreachable continuation");
+    }
+    require(optimizer.optimizeSwingTrajectory(reference,3,3.4,
+        reference.getPosition(3),reference.getPosition(3.4),{}, {},
+        [](double,const Eigen::Vector3d&) { return .1; }).valid(),"clear calf trajectory rejected");
+    BSpline delayed(5);
+    const Eigen::VectorXd transfer=(Eigen::VectorXd(11)<<0,0,0,0,.2,.5,.8,1,1,1,1).finished();
+    Eigen::VectorXd heights=Eigen::VectorXd::Constant(11,.12);
+    heights.head(3).setZero(); heights.tail(3).setZero();
+    delayed.setControlPoints(.3*transfer,Eigen::VectorXd::Zero(11),heights);
+    delayed.setKnots(delayed.generateKnots(11,3,3.4));
+    const auto fitted=optimizer.optimizeSwingTrajectory(delayed,3,3.4,
+        delayed.getPosition(3),delayed.getPosition(3.4));
+    require(fitted.valid(),"delayed transfer reference rejected");
+    require(std::abs(fitted.bspline->getPosition(3.1).x()-delayed.getPosition(3.1).x())<.001,
+            "height QP replaced the supplied horizontal transfer timing");
+    const auto heightOnly=optimizer.optimizeSwingTrajectory(reference,3,3.4,
+        Eigen::Vector3d(.1,0,0),Eigen::Vector3d(.4,0,0));
+    require(heightOnly.valid(),"legacy height-only reference rejected");
+    require(std::abs(heightOnly.bspline->getPosition(3.1).x()-(.1+.3*.103515625))<1e-7,
+            "height-only caller lost the endpoint-generated smoothstep");
     config.terrainQpConfig.maxAcceleration=.1;
     require(!SwingTrajectoryQpOptimizer(config.terrainQpConfig,terrain).optimizeSwingTrajectory(reference,3,3.4,
         reference.getPosition(3),reference.getPosition(3.4)).valid(),"initial acceleration bound bypassed");
@@ -237,7 +600,7 @@ void heldInputCheck() {
 }
 }
 int main() {
-    try {mrtCheck();actuatorCheck();swingCommitmentCheck();mapCheck();activationCheck();remainingCorridorCheck();heldInputCheck();}
+    try {contactResidualQpCheck();checkCalfTrackingTube();checkObservedObstacleFallback();checkLazyWorkspaceCuts();directCalfQpCheck();planningPlaneExecutionCheck();smoothObjectiveCheck();mrtCheck();actuatorCheck();swingCommitmentCheck();mapCheck();footholdRegionCheck();activationCheck();remainingCorridorCheck();heldInputCheck();}
     catch(const std::exception& error) {std::cerr<<error.what()<<'\n';return 1;}
     std::cout<<"MRT atomic admission / observed terrain / physical derivatives self-check passed\n";
 }

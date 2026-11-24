@@ -1,0 +1,1113 @@
+{
+  "decisions": [
+    {
+      "leg": 1,
+      "activation": 22.385,
+      "outcome": 4,
+      "reason": "candidate QP failed: Initialisation failed! QP could not be solved! (variables=75, rows=620, iterations=3)",
+      "compute_ms": 10.1726,
+      "remaining": 0.395,
+      "position_delta": 0.00221894
+    },
+    {
+      "leg": 1,
+      "activation": 22.48,
+      "outcome": 4,
+      "reason": "candidate fixed-state constraint violated: corridor phase=[0.25,0.28125] normal=[1 0 0] correction_interval=[-1e+20,-0.00282079]",
+      "compute_ms": 15.3331,
+      "remaining": 0.3,
+      "position_delta": 0.0264051
+    },
+    {
+      "leg": 1,
+      "activation": 22.575,
+      "outcome": 4,
+      "reason": "candidate QP failed: Initial QP could not be solved due to infeasibility! (variables=80, rows=814, iterations=76)",
+      "compute_ms": 66.7517,
+      "remaining": 0.205,
+      "position_delta": 0.0224556
+    },
+    {
+      "leg": 0,
+      "activation": 22.805,
+      "outcome": 4,
+      "reason": "candidate QP failed: Initial QP could not be solved due to infeasibility! (variables=80, rows=670, iterations=46)",
+      "compute_ms": 36.4928,
+      "remaining": 0.375,
+      "position_delta": 0.00705793
+    },
+    {
+      "leg": 0,
+      "activation": 22.875,
+      "outcome": 4,
+      "reason": "candidate fixed-state constraint violated: corridor phase=[0.25,0.270312] normal=[1 0 0] correction_interval=[-1e+20,-0.000814764]",
+      "compute_ms": 11.1354,
+      "remaining": 0.305,
+      "position_delta": 0.0268348
+    },
+    {
+      "leg": 0,
+      "activation": 22.955,
+      "outcome": 3,
+      "reason": "state outside correction gate: dp=0.056604 dv=1.199741",
+      "compute_ms": 0.337283,
+      "remaining": 0.225,
+      "position_delta": 0.0566045
+    },
+    {
+      "leg": 0,
+      "activation": 23.04,
+      "outcome": 6,
+      "reason": "Empty planning cell at phase 0.000000",
+      "compute_ms": 0.142899,
+      "remaining": 0.14,
+      "position_delta": 0.120968
+    },
+    {
+      "leg": 1,
+      "activation": 23.19,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.100472,
+      "remaining": 0.39,
+      "position_delta": 0.0521804
+    },
+    {
+      "leg": 1,
+      "activation": 23.26,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.068106,
+      "remaining": 0.32,
+      "position_delta": 0.0635883
+    },
+    {
+      "leg": 1,
+      "activation": 23.325,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.107036,
+      "remaining": 0.255,
+      "position_delta": 0.0652721
+    },
+    {
+      "leg": 1,
+      "activation": 23.395,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.05577,
+      "remaining": 0.185,
+      "position_delta": 0.0811399
+    },
+    {
+      "leg": 0,
+      "activation": 23.595,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.111159,
+      "remaining": 0.385,
+      "position_delta": 0.0201916
+    },
+    {
+      "leg": 3,
+      "activation": 23.595,
+      "outcome": 3,
+      "reason": "state outside correction gate: dp=0.024302 dv=1.250033",
+      "compute_ms": 0.375122,
+      "remaining": 0.385,
+      "position_delta": 0.024302
+    },
+    {
+      "leg": 0,
+      "activation": 23.68,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.133772,
+      "remaining": 0.3,
+      "position_delta": 0.0835545
+    },
+    {
+      "leg": 3,
+      "activation": 23.68,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.101219,
+      "remaining": 0.3,
+      "position_delta": 0.0750226
+    },
+    {
+      "leg": 0,
+      "activation": 23.75,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.130167,
+      "remaining": 0.23,
+      "position_delta": 0.161336
+    },
+    {
+      "leg": 3,
+      "activation": 23.75,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.105935,
+      "remaining": 0.23,
+      "position_delta": 0.137888
+    },
+    {
+      "leg": 0,
+      "activation": 23.845,
+      "outcome": 3,
+      "reason": "state outside correction gate: dp=0.316757 dv=1.648047",
+      "compute_ms": 0.174556,
+      "remaining": 0.135,
+      "position_delta": 0.316757
+    },
+    {
+      "leg": 3,
+      "activation": 23.845,
+      "outcome": 6,
+      "reason": "Empty planning cell at phase 0.000000",
+      "compute_ms": 0.171222,
+      "remaining": 0.135,
+      "position_delta": 0.150547
+    },
+    {
+      "leg": 1,
+      "activation": 23.99,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.11993,
+      "remaining": 0.39,
+      "position_delta": 0.123969
+    },
+    {
+      "leg": 1,
+      "activation": 24.06,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.081776,
+      "remaining": 0.32,
+      "position_delta": 0.0879305
+    },
+    {
+      "leg": 1,
+      "activation": 24.14,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.10564,
+      "remaining": 0.24,
+      "position_delta": 0.169234
+    },
+    {
+      "leg": 1,
+      "activation": 24.23,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.072792,
+      "remaining": 0.15,
+      "position_delta": 0.176014
+    },
+    {
+      "leg": 0,
+      "activation": 24.395,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.132736,
+      "remaining": 0.385,
+      "position_delta": 0.116646
+    },
+    {
+      "leg": 3,
+      "activation": 24.395,
+      "outcome": 3,
+      "reason": "state outside correction gate: dp=0.128017 dv=1.538708",
+      "compute_ms": 0.492614,
+      "remaining": 0.385,
+      "position_delta": 0.128017
+    },
+    {
+      "leg": 0,
+      "activation": 24.465,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.158552,
+      "remaining": 0.315,
+      "position_delta": 0.103767
+    },
+    {
+      "leg": 3,
+      "activation": 24.465,
+      "outcome": 3,
+      "reason": "state outside correction gate: dp=0.081753 dv=1.182514",
+      "compute_ms": 0.509072,
+      "remaining": 0.315,
+      "position_delta": 0.0817528
+    },
+    {
+      "leg": 0,
+      "activation": 24.545,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.178567,
+      "remaining": 0.235,
+      "position_delta": 0.104269
+    },
+    {
+      "leg": 3,
+      "activation": 24.545,
+      "outcome": 3,
+      "reason": "state outside correction gate: dp=0.061491 dv=1.085350",
+      "compute_ms": 0.534956,
+      "remaining": 0.235,
+      "position_delta": 0.061491
+    },
+    {
+      "leg": 0,
+      "activation": 24.615,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.126679,
+      "remaining": 0.165,
+      "position_delta": 0.103403
+    },
+    {
+      "leg": 3,
+      "activation": 24.615,
+      "outcome": 3,
+      "reason": "state outside correction gate: dp=0.069072 dv=1.648064",
+      "compute_ms": 0.212798,
+      "remaining": 0.165,
+      "position_delta": 0.0690725
+    },
+    {
+      "leg": 1,
+      "activation": 24.79,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.127924,
+      "remaining": 0.39,
+      "position_delta": 0.01264
+    },
+    {
+      "leg": 2,
+      "activation": 24.79,
+      "outcome": 3,
+      "reason": "state outside correction gate: dp=0.044777 dv=0.322787",
+      "compute_ms": 0.342647,
+      "remaining": 0.39,
+      "position_delta": 0.0447767
+    },
+    {
+      "leg": 1,
+      "activation": 24.86,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.091326,
+      "remaining": 0.32,
+      "position_delta": 0.043868
+    },
+    {
+      "leg": 2,
+      "activation": 24.86,
+      "outcome": 3,
+      "reason": "state outside correction gate: dp=0.042385 dv=0.663315",
+      "compute_ms": 0.353015,
+      "remaining": 0.32,
+      "position_delta": 0.0423854
+    },
+    {
+      "leg": 1,
+      "activation": 24.925,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.139241,
+      "remaining": 0.255,
+      "position_delta": 0.0689293
+    },
+    {
+      "leg": 2,
+      "activation": 24.925,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.107727,
+      "remaining": 0.255,
+      "position_delta": 0.0369098
+    },
+    {
+      "leg": 1,
+      "activation": 25.005,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.105656,
+      "remaining": 0.175,
+      "position_delta": 0.0951285
+    },
+    {
+      "leg": 2,
+      "activation": 25.005,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.112127,
+      "remaining": 0.175,
+      "position_delta": 0.0440006
+    },
+    {
+      "leg": 0,
+      "activation": 25.195,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.161475,
+      "remaining": 0.385,
+      "position_delta": 0.0647091
+    },
+    {
+      "leg": 3,
+      "activation": 25.195,
+      "outcome": 4,
+      "reason": "candidate QP failed: Initial QP could not be solved due to infeasibility! (variables=80, rows=670, iterations=82)",
+      "compute_ms": 57.7358,
+      "remaining": 0.385,
+      "position_delta": 0.0029296
+    },
+    {
+      "leg": 0,
+      "activation": 25.265,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.175732,
+      "remaining": 0.315,
+      "position_delta": 0.0564107
+    },
+    {
+      "leg": 3,
+      "activation": 25.265,
+      "outcome": 3,
+      "reason": "state outside correction gate: dp=0.008354 dv=0.475728",
+      "compute_ms": 0.35479,
+      "remaining": 0.315,
+      "position_delta": 0.00835391
+    },
+    {
+      "leg": 0,
+      "activation": 25.33,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.137187,
+      "remaining": 0.25,
+      "position_delta": 0.0451709
+    },
+    {
+      "leg": 3,
+      "activation": 25.33,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.08655,
+      "remaining": 0.25,
+      "position_delta": 0.0506338
+    },
+    {
+      "leg": 0,
+      "activation": 25.395,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.130826,
+      "remaining": 0.185,
+      "position_delta": 0.0456721
+    },
+    {
+      "leg": 3,
+      "activation": 25.395,
+      "outcome": 3,
+      "reason": "state outside correction gate: dp=0.107137 dv=0.870134",
+      "compute_ms": 0.221848,
+      "remaining": 0.185,
+      "position_delta": 0.107137
+    },
+    {
+      "leg": 1,
+      "activation": 25.6,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.140405,
+      "remaining": 0.38,
+      "position_delta": 0.0225177
+    },
+    {
+      "leg": 2,
+      "activation": 25.6,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.087568,
+      "remaining": 0.38,
+      "position_delta": 0.10457
+    },
+    {
+      "leg": 1,
+      "activation": 25.67,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.148119,
+      "remaining": 0.31,
+      "position_delta": 0.0430793
+    },
+    {
+      "leg": 2,
+      "activation": 25.67,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.095437,
+      "remaining": 0.31,
+      "position_delta": 0.115188
+    },
+    {
+      "leg": 1,
+      "activation": 25.74,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.133866,
+      "remaining": 0.24,
+      "position_delta": 0.0770563
+    },
+    {
+      "leg": 2,
+      "activation": 25.74,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.091668,
+      "remaining": 0.24,
+      "position_delta": 0.107012
+    },
+    {
+      "leg": 1,
+      "activation": 25.81,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.086738,
+      "remaining": 0.17,
+      "position_delta": 0.0936713
+    },
+    {
+      "leg": 2,
+      "activation": 25.81,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.060601,
+      "remaining": 0.17,
+      "position_delta": 0.0916734
+    },
+    {
+      "leg": 0,
+      "activation": 25.99,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.190625,
+      "remaining": 0.39,
+      "position_delta": 0.00326502
+    },
+    {
+      "leg": 3,
+      "activation": 25.99,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.097937,
+      "remaining": 0.39,
+      "position_delta": 0.00742125
+    },
+    {
+      "leg": 0,
+      "activation": 26.075,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.222337,
+      "remaining": 0.305,
+      "position_delta": 0.0071944
+    },
+    {
+      "leg": 3,
+      "activation": 26.075,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.098456,
+      "remaining": 0.305,
+      "position_delta": 0.0233493
+    },
+    {
+      "leg": 0,
+      "activation": 26.165,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.194493,
+      "remaining": 0.215,
+      "position_delta": 0.0138502
+    },
+    {
+      "leg": 3,
+      "activation": 26.165,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.098875,
+      "remaining": 0.215,
+      "position_delta": 0.122547
+    },
+    {
+      "leg": 0,
+      "activation": 26.26,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.12078,
+      "remaining": 0.12,
+      "position_delta": 0.071489
+    },
+    {
+      "leg": 3,
+      "activation": 26.26,
+      "outcome": 6,
+      "reason": "Empty planning cell at phase 0.000000",
+      "compute_ms": 0.122668,
+      "remaining": 0.12,
+      "position_delta": 0.220162
+    },
+    {
+      "leg": 1,
+      "activation": 26.405,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.138712,
+      "remaining": 0.375,
+      "position_delta": 0.0680567
+    },
+    {
+      "leg": 2,
+      "activation": 26.405,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.08225,
+      "remaining": 0.375,
+      "position_delta": 0.00570204
+    },
+    {
+      "leg": 1,
+      "activation": 26.47,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.164149,
+      "remaining": 0.31,
+      "position_delta": 0.0929209
+    },
+    {
+      "leg": 2,
+      "activation": 26.47,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.105278,
+      "remaining": 0.31,
+      "position_delta": 0.0245291
+    },
+    {
+      "leg": 1,
+      "activation": 26.55,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.153305,
+      "remaining": 0.23,
+      "position_delta": 0.124647
+    },
+    {
+      "leg": 2,
+      "activation": 26.55,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.08748,
+      "remaining": 0.23,
+      "position_delta": 0.0386898
+    },
+    {
+      "leg": 1,
+      "activation": 26.64,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.089514,
+      "remaining": 0.14,
+      "position_delta": 0.129079
+    },
+    {
+      "leg": 2,
+      "activation": 26.64,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.065913,
+      "remaining": 0.14,
+      "position_delta": 0.0419471
+    },
+    {
+      "leg": 0,
+      "activation": 26.785,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.218623,
+      "remaining": 0.395,
+      "position_delta": 0.00237038
+    },
+    {
+      "leg": 3,
+      "activation": 26.785,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.120008,
+      "remaining": 0.395,
+      "position_delta": 0.000438122
+    },
+    {
+      "leg": 0,
+      "activation": 26.87,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.21734,
+      "remaining": 0.31,
+      "position_delta": 0.0233543
+    },
+    {
+      "leg": 3,
+      "activation": 26.87,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.108078,
+      "remaining": 0.31,
+      "position_delta": 0.0264836
+    },
+    {
+      "leg": 0,
+      "activation": 26.955,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.19988,
+      "remaining": 0.225,
+      "position_delta": 0.0340991
+    },
+    {
+      "leg": 3,
+      "activation": 26.955,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.086745,
+      "remaining": 0.225,
+      "position_delta": 0.129651
+    },
+    {
+      "leg": 3,
+      "activation": 27.04,
+      "outcome": 6,
+      "reason": "Empty planning cell at phase 0.000000",
+      "compute_ms": 0.155311,
+      "remaining": 0.14,
+      "position_delta": 0.22709
+    },
+    {
+      "leg": 1,
+      "activation": 27.2,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.130281,
+      "remaining": 0.38,
+      "position_delta": 0.0511805
+    },
+    {
+      "leg": 2,
+      "activation": 27.2,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.09748,
+      "remaining": 0.38,
+      "position_delta": 0.0680149
+    },
+    {
+      "leg": 1,
+      "activation": 27.27,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.134447,
+      "remaining": 0.31,
+      "position_delta": 0.0972377
+    },
+    {
+      "leg": 2,
+      "activation": 27.27,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.095453,
+      "remaining": 0.31,
+      "position_delta": 0.0758544
+    },
+    {
+      "leg": 1,
+      "activation": 27.335,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.132737,
+      "remaining": 0.245,
+      "position_delta": 0.143472
+    },
+    {
+      "leg": 2,
+      "activation": 27.335,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.093736,
+      "remaining": 0.245,
+      "position_delta": 0.0846548
+    },
+    {
+      "leg": 1,
+      "activation": 27.4,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.11252,
+      "remaining": 0.18,
+      "position_delta": 0.182305
+    },
+    {
+      "leg": 2,
+      "activation": 27.4,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.074312,
+      "remaining": 0.18,
+      "position_delta": 0.0959898
+    },
+    {
+      "leg": 0,
+      "activation": 27.605,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.180025,
+      "remaining": 0.375,
+      "position_delta": 0.0158799
+    },
+    {
+      "leg": 3,
+      "activation": 27.605,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.108416,
+      "remaining": 0.375,
+      "position_delta": 0.00331571
+    },
+    {
+      "leg": 0,
+      "activation": 27.68,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.207825,
+      "remaining": 0.3,
+      "position_delta": 0.0515538
+    },
+    {
+      "leg": 3,
+      "activation": 27.68,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.092795,
+      "remaining": 0.3,
+      "position_delta": 0.0285686
+    },
+    {
+      "leg": 0,
+      "activation": 27.76,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.188043,
+      "remaining": 0.22,
+      "position_delta": 0.0680562
+    },
+    {
+      "leg": 3,
+      "activation": 27.76,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.084319,
+      "remaining": 0.22,
+      "position_delta": 0.120667
+    },
+    {
+      "leg": 0,
+      "activation": 27.83,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.123597,
+      "remaining": 0.15,
+      "position_delta": 0.0952879
+    },
+    {
+      "leg": 3,
+      "activation": 27.83,
+      "outcome": 3,
+      "reason": "state outside correction gate: dp=0.160410 dv=1.613684",
+      "compute_ms": 0.228215,
+      "remaining": 0.15,
+      "position_delta": 0.16041
+    },
+    {
+      "leg": 1,
+      "activation": 27.99,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.137675,
+      "remaining": 0.39,
+      "position_delta": 0.117528
+    },
+    {
+      "leg": 2,
+      "activation": 27.99,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.08167,
+      "remaining": 0.39,
+      "position_delta": 0.052623
+    },
+    {
+      "leg": 1,
+      "activation": 28.06,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.130796,
+      "remaining": 0.32,
+      "position_delta": 0.136769
+    },
+    {
+      "leg": 2,
+      "activation": 28.06,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.062518,
+      "remaining": 0.32,
+      "position_delta": 0.0606517
+    },
+    {
+      "leg": 1,
+      "activation": 28.14,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.183205,
+      "remaining": 0.24,
+      "position_delta": 0.131132
+    },
+    {
+      "leg": 2,
+      "activation": 28.14,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.090202,
+      "remaining": 0.24,
+      "position_delta": 0.0495043
+    },
+    {
+      "leg": 1,
+      "activation": 28.22,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.083937,
+      "remaining": 0.16,
+      "position_delta": 0.180229
+    },
+    {
+      "leg": 2,
+      "activation": 28.22,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.062502,
+      "remaining": 0.16,
+      "position_delta": 0.0567487
+    },
+    {
+      "leg": 0,
+      "activation": 28.395,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.178331,
+      "remaining": 0.385,
+      "position_delta": 0.179639
+    },
+    {
+      "leg": 3,
+      "activation": 28.395,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.08212,
+      "remaining": 0.385,
+      "position_delta": 0.02053
+    },
+    {
+      "leg": 0,
+      "activation": 28.48,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.203547,
+      "remaining": 0.3,
+      "position_delta": 0.163216
+    },
+    {
+      "leg": 3,
+      "activation": 28.48,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.087973,
+      "remaining": 0.3,
+      "position_delta": 0.0671177
+    },
+    {
+      "leg": 0,
+      "activation": 28.545,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.202795,
+      "remaining": 0.235,
+      "position_delta": 0.148998
+    },
+    {
+      "leg": 3,
+      "activation": 28.545,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.091906,
+      "remaining": 0.235,
+      "position_delta": 0.142462
+    },
+    {
+      "leg": 3,
+      "activation": 28.625,
+      "outcome": 6,
+      "reason": "Empty planning cell at phase 0.000000",
+      "compute_ms": 0.22373,
+      "remaining": 0.155,
+      "position_delta": 0.213607
+    },
+    {
+      "leg": 1,
+      "activation": 28.795,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.128041,
+      "remaining": 0.385,
+      "position_delta": 0.0567024
+    },
+    {
+      "leg": 2,
+      "activation": 28.795,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.129608,
+      "remaining": 0.385,
+      "position_delta": 0.0242036
+    },
+    {
+      "leg": 1,
+      "activation": 28.885,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.154369,
+      "remaining": 0.295,
+      "position_delta": 0.0685511
+    },
+    {
+      "leg": 2,
+      "activation": 28.885,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.105548,
+      "remaining": 0.295,
+      "position_delta": 0.0358353
+    },
+    {
+      "leg": 1,
+      "activation": 28.95,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.134594,
+      "remaining": 0.23,
+      "position_delta": 0.087494
+    },
+    {
+      "leg": 2,
+      "activation": 28.95,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.08954,
+      "remaining": 0.23,
+      "position_delta": 0.0528714
+    },
+    {
+      "leg": 1,
+      "activation": 29.025,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.109153,
+      "remaining": 0.155,
+      "position_delta": 0.112706
+    },
+    {
+      "leg": 2,
+      "activation": 29.025,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.060199,
+      "remaining": 0.155,
+      "position_delta": 0.119492
+    },
+    {
+      "leg": 0,
+      "activation": 29.2,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.197995,
+      "remaining": 0.38,
+      "position_delta": 0.102469
+    },
+    {
+      "leg": 3,
+      "activation": 29.2,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.089896,
+      "remaining": 0.38,
+      "position_delta": 0.0928722
+    },
+    {
+      "leg": 0,
+      "activation": 29.285,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.2008,
+      "remaining": 0.295,
+      "position_delta": 0.147958
+    },
+    {
+      "leg": 3,
+      "activation": 29.285,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.091393,
+      "remaining": 0.295,
+      "position_delta": 0.0821606
+    },
+    {
+      "leg": 0,
+      "activation": 29.375,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.176711,
+      "remaining": 0.205,
+      "position_delta": 0.139629
+    },
+    {
+      "leg": 3,
+      "activation": 29.375,
+      "outcome": 6,
+      "reason": "Unknown terrain interpolation patch.",
+      "compute_ms": 0.104161,
+      "remaining": 0.205,
+      "position_delta": 0.122161
+    }
+  ],
+  "applied": [],
+  "applied_envelopes": []
+}

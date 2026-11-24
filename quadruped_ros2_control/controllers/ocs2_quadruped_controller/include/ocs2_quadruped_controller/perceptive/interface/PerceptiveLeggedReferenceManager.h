@@ -47,6 +47,10 @@ namespace ocs2::legged_robot
             jointUpper_ = std::move(upper);
         }
 
+        void setKneeKinematics(const EndEffectorKinematics<scalar_t>& kinematics) {
+            kneeKinematicsPtr_.reset(kinematics.clone());
+        }
+
         void setTerrainReceiver(std::shared_ptr<PlanarTerrainReceiver> receiver) {
             terrainReceiver_ = std::move(receiver);
         }
@@ -100,6 +104,7 @@ namespace ocs2::legged_robot
         std::shared_ptr<ConvexRegionSelector> convexRegionSelectorPtr_;
         std::shared_ptr<PlanarTerrainReceiver> terrainReceiver_;
         std::unique_ptr<EndEffectorKinematics<scalar_t>> endEffectorKinematicsPtr_;
+        std::unique_ptr<EndEffectorKinematics<scalar_t>> kneeKinematicsPtr_;
 
         scalar_t comHeight_;
         FootPlacementRelaxationConfig footPlacementRelaxationConfig_;

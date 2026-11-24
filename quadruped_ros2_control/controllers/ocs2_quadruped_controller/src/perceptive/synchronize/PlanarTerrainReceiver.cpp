@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <utility>
 
 namespace ocs2::legged_robot
@@ -37,6 +38,9 @@ namespace ocs2::legged_robot
         centerFilterThreshold_ = getOrDeclareDoubleParameter(
             "planar_terrain_center_filter_threshold", centerFilterThreshold_);
         heightFilterAlpha_ = getOrDeclareDoubleParameter("planar_terrain_height_filter_alpha", heightFilterAlpha_);
+        observationHold_ = getOrDeclareDoubleParameter("planar_terrain_observation_hold", observationHold_);
+        if (!std::isfinite(observationHold_) || observationHold_<0.0 || observationHold_>10.0)
+            throw std::invalid_argument("Static terrain observation hold must be in [0,10] seconds.");
 
         maxMapAge_ = std::max(0.0, maxMapAge_);
         futureTimestampTolerance_ = std::max(0.0, futureTimestampTolerance_);
@@ -245,16 +249,47 @@ namespace ocs2::legged_robot
         const convex_plane_decomposition::PlanarTerrain& candidate,
         double centerJump) const
     {
+        auto filtered = candidate;
+        if (observationHold_>0.0 && !filtered.gridMap.exists("swing_update_release_test_only"))
+            retainRecentObservations(filtered.gridMap, hasFilteredTerrain_ ? &filteredTerrain_.gridMap : nullptr,
+                                     sdfElevationLayer_, observationHold_);
         if (!hasFilteredTerrain_ ||
             !hasFilterCompatibleGeometry(filteredTerrain_.gridMap, candidate.gridMap) ||
             centerJump > centerFilterThreshold_)
         {
-            return candidate;
+            return filtered;
         }
 
-        auto filtered = candidate;
         filterHeightLayer(filtered.gridMap, filteredTerrain_.gridMap, sdfElevationLayer_, heightFilterAlpha_);
         return filtered;
+    }
+
+    void PlanarTerrainReceiver::retainRecentObservations(grid_map::GridMap& current,
+                                                         const grid_map::GridMap* previous,
+                                                         const std::string& layer, double holdSeconds) {
+        const auto observed=certifiedElevationLayer(layer);
+        const auto ageLayer=observed+"_age";
+        if (!current.exists(observed)) return;
+        if (!current.exists(ageLayer)) current.add(ageLayer);
+        const bool compatible=previous && previous->exists(observed) && previous->exists(ageLayer) &&
+            previous->getFrameId()==current.getFrameId() &&
+            std::abs(previous->getResolution()-current.getResolution())<1e-9 &&
+            current.getTimestamp()>previous->getTimestamp();
+        const double elapsed=compatible ? (current.getTimestamp()-previous->getTimestamp())*1e-9 : 0.0;
+        for (grid_map::GridMapIterator it(current); !it.isPastEnd(); ++it) {
+            auto& height=current.at(observed,*it);
+            auto& age=current.at(ageLayer,*it);
+            age=std::isfinite(height) ? 0.0f : std::numeric_limits<float>::quiet_NaN();
+            grid_map::Position world; current.getPosition(*it,world);
+            if (!compatible || !previous->isInside(world)) continue;
+            const float oldHeight=previous->atPosition(observed,world);
+            const double oldAge=previous->atPosition(ageLayer,world)+elapsed;
+            if (std::isfinite(oldHeight) && std::isfinite(oldAge) && oldAge<=holdSeconds &&
+                (!std::isfinite(height) || oldHeight>height)) {
+                height=oldHeight;
+                age=static_cast<float>(oldAge); // reuse must never refresh observation age
+            }
+        }
     }
 
     void PlanarTerrainReceiver::filterHeightLayer(grid_map::GridMap& current,

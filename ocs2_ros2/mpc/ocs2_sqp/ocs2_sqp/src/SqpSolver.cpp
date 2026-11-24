@@ -49,6 +49,13 @@ namespace ocs2 {
             // True does not make sense if there are no constraints.
             if (ocp.equalityConstraintPtr->empty()) {
                 settings.projectStateInputEqualityConstraints = false;
+            } else if (!ocp.stateInequalityConstraintPtr->empty() || !ocp.inequalityConstraintPtr->empty() ||
+                       !ocp.finalInequalityConstraintPtr->empty() || !ocp.preJumpInequalityConstraintPtr->empty()) {
+                // Eliminate exact equalities before the inequality IPM. Keeping
+                // zero-width rows as two opposing barriers is numerically
+                // degenerate when inequalities become active. This changes the
+                // factorization strategy, not the feasible set.
+                settings.projectStateInputEqualityConstraints = true;
             }
             return settings;
         }
@@ -296,7 +303,49 @@ namespace ocs2 {
         auto &deltaUSol = solution.deltaUSol;
         hpipm_status status;
         const bool hasStateInputConstraints = !ocpDefinitions_.front().equalityConstraintPtr->empty();
-        if (hasStateInputConstraints && !settings_.projectStateInputEqualityConstraints) {
+        const bool hasInequalities = std::any_of(stateIneqConstraints_.begin(), stateIneqConstraints_.end(),
+                [](const auto& c) { return c.f.size() != 0; }) ||
+            std::any_of(stateInputIneqConstraints_.begin(), stateInputIneqConstraints_.end(),
+                [](const auto& c) { return c.f.size() != 0; });
+        if (hasInequalities) {
+            const size_t nodes = cost_.size();
+            std::vector<VectorFunctionLinearApproximation> constraints(nodes);
+            std::vector<int> numEqualities(nodes, 0);
+            for (size_t k = 0; k < nodes; ++k) {
+                const int nx = cost_[k].dfdx.size(), nu = cost_[k].dfdu.size();
+                const auto& eq = stateInputEqConstraints_[k];
+                const auto& sx = stateIneqConstraints_[k];
+                const bool inputNode = k < stateInputIneqConstraints_.size();
+                const int ne = settings_.projectStateInputEqualityConstraints ? 0 : eq.f.size();
+                // HPIPM substitutes the fixed initial state into these rows.
+                // An initially violated hard bound must remain infeasible.
+                const int ns = sx.f.size();
+                const int ni = inputNode ? stateInputIneqConstraints_[k].f.size() : 0;
+                auto& c = constraints[k];
+                c = VectorFunctionLinearApproximation::Zero(ne + ns + ni, nx, nu);
+                numEqualities[k] = ne;
+                if (ne) {
+                    c.f.head(ne) = eq.f;
+                    c.dfdx.topRows(ne) = eq.dfdx;
+                    c.dfdu.topRows(ne) = eq.dfdu;
+                }
+                if (ns) {
+                    c.f.segment(ne, ns) = sx.f;
+                    c.dfdx.middleRows(ne, ns) = sx.dfdx;
+                }
+                if (ni) {
+                    const auto& iu = stateInputIneqConstraints_[k];
+                    // projectTranscription() has already transformed these
+                    // rows to the same reduced inputs as cost and dynamics.
+                    c.f.tail(ni) = iu.f;
+                    c.dfdx.bottomRows(ni) = iu.dfdx;
+                    c.dfdu.bottomRows(ni) = iu.dfdu;
+                }
+            }
+            hpipmInterface_.resize(extractSizesFromProblem(dynamics_, cost_, &constraints));
+            status = hpipmInterface_.solve(delta_x0, dynamics_, cost_, &constraints,
+                deltaXSol, deltaUSol, settings_.printSolverStatus, numEqualities);
+        } else if (hasStateInputConstraints && !settings_.projectStateInputEqualityConstraints) {
             hpipmInterface_.resize(extractSizesFromProblem(dynamics_, cost_, &stateInputEqConstraints_));
             status =
                     hpipmInterface_.solve(delta_x0, dynamics_, cost_, &stateInputEqConstraints_, deltaXSol, deltaUSol,
@@ -309,7 +358,8 @@ namespace ocs2 {
         }
 
         if (status != hpipm_status::SUCCESS) {
-            throw std::runtime_error("[SqpSolver] Failed to solve QP");
+            throw std::runtime_error("[SqpSolver] Failed to solve QP, HPIPM status=" +
+                                     std::to_string(static_cast<int>(status)));
         }
 
         // to determine if the solution is a descent direction for the cost: compute gradient(cost)' * [dx; du]

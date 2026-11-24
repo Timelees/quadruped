@@ -8,20 +8,21 @@
 #include <limits>
 #include <stdexcept>
 #include "ocs2_quadruped_controller/interface/constraint/SwingTrajectoryPlanner.h"
+#include "ocs2_quadruped_controller/interface/constraint/SwingCollisionCertifier.h"
 using namespace ocs2::legged_robot;
 namespace
 {
     class Bar final : public TerrainInterface
     {
     public:
-        double height = .10, centre = -1.2;
+        double height = .10, centre = .15;
         double getHeight(double x, double y) const override
         {
             return std::abs(x - centre) <= .015 && std::abs(y) <= .5 ? height : 0.;
         }
         std::vector<TerrainPrism> getPrisms(const Eigen::Vector2d &, const Eigen::Vector2d &) const override
         {
-            return {{{-3, -2}, {1, 2}, 0}, {{centre - .015, -.5}, {centre + .015, .5}, height}};
+            return {{{-3, -2}, {3, 2}, 0}, {{centre - .015, -.5}, {centre + .015, .5}, height}};
         }
     };
     void require(bool b, const std::string &message)
@@ -34,7 +35,7 @@ namespace
         auto s = createSwingHeightBSpline(0, .4, 0, .10, .085, 0, -.03);
         const auto c = s.getControlPoints();
         Eigen::VectorXd x(7);
-        x << -.98, -.98, -.98, -1.15, -1.32, -1.32, -1.32;
+        x << 0., 0., 0., .10, .20, .20, .20;
         s.setControlPoints(x, Eigen::VectorXd::Zero(7), c.col(2));
         return s;
     }
@@ -97,9 +98,9 @@ namespace
 }
 int main(int argc, char **argv)
 {
-    if (argc != 2)
+    if (argc != 3 && argc != 4)
     {
-        std::cerr << "usage: mechanism_experiment OUTPUT_DIRECTORY\n";
+        std::cerr << "usage: mechanism_experiment OUTPUT_DIRECTORY TASK_INFO [OBSTACLE_CENTRE]\n";
         return 2;
     }
     const std::filesystem::path out(argv[1]);
@@ -110,32 +111,25 @@ int main(int argc, char **argv)
     scan << std::setprecision(17) << "height_m,reveal_s,transport_s,planned,instantiated,old_clearance_m,new_clearance_m,solve_ms,activation_ms,reason\n";
     events << std::setprecision(17);
     auto terrain = std::make_shared<Bar>();
+    if (argc == 4) terrain->centre = std::stod(argv[3]);
+    require(terrain->centre >= .08 && terrain->centre <= .16, "obstacle centre outside declared study range");
     const auto old = reference();
-    SwingTrajectoryQpConfig qp;
-    qp.safetyCorridorEnabled = true;
-    qp.corridorConfig.contactPhase = .25;
-    qp.corridorConfig.verticalExtent = .15;
-    qp.checkReference = false;
-    qp.verifyOutput = false;
-    SwingReplanConfig cfg;
-    cfg.enabled = true;
-    cfg.correctionDuration = .16;
-    cfg.maxTrajectoryCorrection = .12;
-    cfg.maxMarginFraction = .8;
-    cfg.minRemainingTime = .10;
+    const auto settings = loadSwingTrajectorySettings(argv[2], "swing_trajectory_config", false);
+    const auto qp = settings.terrainQpConfig;
+    const auto cfg = settings.replanConfig;
+    require(qp.safetyCorridorEnabled && cfg.enabled, "controller corridor/replan must be enabled");
     SwingOnlineReplanner replanner(cfg);
     int admitted = 0, repairs = 0, total = 0;
     bool saved = false;
-    for (double height : {.10, .11, .12, .13})
+    for (double height : {.10, .12, .14})
         for (double reveal : {.02, .04, .06, .08, .10, .12, .14})
             for (double delay : {0., .005, .015, .03})
             {
                 ++total;
                 terrain->height = height;
-                auto normalized = old;
-                normalized.setKnots((old.getKnots() / .4).eval());
-                auto corridor = buildTerrainSafetyCorridor(*terrain, normalized, qp.corridorConfig, 4, HullBasis::Minvo, {0, 1}, .4,
-                                                           std::max(.25, reveal / .4), .75);
+                auto corridor = replanner.buildStateMatchedCorridor(*terrain, old, qp.corridorConfig,
+                    qp.subdivisionsPerSpan, {0, 1}, 0, reveal, .4, old.getPosition(reveal),
+                    old.getVelocity(reveal), old.getAcceleration(reveal));
                 const auto begin = std::chrono::steady_clock::now();
                 const auto planned = replanner.admit(old, corridor, 0, reveal, .4, old.getPosition(reveal), old.getVelocity(reveal), old.getAcceleration(reveal));
                 const double solveMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
@@ -145,6 +139,11 @@ int main(int argc, char **argv)
                 if (planned.admitted())
                     instance = replanner.instantiate(planned.candidate, corridor, 0, now, .4,
                                                      old.getPosition(now), old.getVelocity(now), old.getAcceleration(now));
+                if (instance.admitted() && SwingCollisionCertifier(terrain, qp.collisionCheck)
+                        .check(instance.candidate, settings.footRadius).status != CollisionStatus::ProvenSafe) {
+                    instance.outcome = SwingReplanOutcome::RejectedCandidate;
+                    instance.reason = "complete remaining curve not collision-certified";
+                }
                 const double gateMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - gate).count();
                 const double oldMin = minimum(old, std::max(.1, now), *terrain);
                 const double newMin = instance.admitted() ? minimum(instance.candidate, std::max(.1, now), *terrain) : oldMin;
@@ -168,7 +167,7 @@ int main(int argc, char **argv)
                 if (oldMin < 0 && newMin > 0)
                     ++repairs;
                 events << "{\"evidence\":\"production_algorithm_offline\",\"physical_commit\":false,\"height\":" << height << ",\"reveal\":" << reveal
-                       << ",\"now\":" << now << ",\"start\":0,\"end\":0.4,\"old_clearance\":" << oldMin << ",\"new_clearance\":" << newMin;
+                       << ",\"centre\":" << terrain->centre << ",\"now\":" << now << ",\"start\":0,\"end\":0.4,\"old_clearance\":" << oldMin << ",\"new_clearance\":" << newMin;
                 emit(events, "old", old);
                 emit(events, "planned", planned.candidate);
                 emit(events, "new", ref);

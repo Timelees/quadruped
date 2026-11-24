@@ -121,6 +121,7 @@ class HpipmInterface::Impl {
     d_ocp_qp_ipm_arg_create(&dim_, &arg_, ipmArgMem_.get());
 
     applySettings(settings_);
+    robustWorkspace_ = false;
 
     // Setup workspace after applying the settings
     const int ipm_size = d_ocp_qp_ipm_ws_memsize(&dim_, &arg_);
@@ -128,8 +129,8 @@ class HpipmInterface::Impl {
     d_ocp_qp_ipm_ws_create(&dim_, &arg_, &workspace_, ipmMem_.get());
   }
 
-  void applySettings(Settings& settings) {
-    d_ocp_qp_ipm_arg_set_default(settings.hpipmMode, &arg_);
+  void applySettings(Settings& settings, bool robust = false) {
+    d_ocp_qp_ipm_arg_set_default(robust ? hpipm_mode::ROBUST : settings.hpipmMode, &arg_);
     d_ocp_qp_ipm_arg_set_iter_max(&settings.iter_max, &arg_);
     d_ocp_qp_ipm_arg_set_alpha_min(&settings.alpha_min, &arg_);
     d_ocp_qp_ipm_arg_set_mu0(&settings.mu0, &arg_);
@@ -140,7 +141,8 @@ class HpipmInterface::Impl {
     d_ocp_qp_ipm_arg_set_reg_prim(&settings.reg_prim, &arg_);
     d_ocp_qp_ipm_arg_set_warm_start(&settings.warm_start, &arg_);
     d_ocp_qp_ipm_arg_set_pred_corr(&settings.pred_corr, &arg_);
-    d_ocp_qp_ipm_arg_set_ric_alg(&settings.ric_alg, &arg_);
+    int riccatiAlgorithm = robust ? 1 : settings.ric_alg;
+    d_ocp_qp_ipm_arg_set_ric_alg(&riccatiAlgorithm, &arg_);
   }
 
   void verifySizes(const vector_t& x0, std::vector<VectorFunctionLinearApproximation>& dynamics,
@@ -165,9 +167,17 @@ class HpipmInterface::Impl {
 
   hpipm_status solve(const vector_t& x0, std::vector<VectorFunctionLinearApproximation>& dynamics,
                      std::vector<ScalarFunctionQuadraticApproximation>& cost, std::vector<VectorFunctionLinearApproximation>* constraints,
-                     vector_array_t& stateTrajectory, vector_array_t& inputTrajectory, bool verbose) {
+                     vector_array_t& stateTrajectory, vector_array_t& inputTrajectory, bool verbose,
+                     const std::vector<int>* numEqualities = nullptr) {
     const int N = ocpSize_.numStages;
     verifySizes(x0, dynamics, cost, constraints);
+    if (numEqualities) {
+      if (!constraints || numEqualities->size() != N + 1)
+        throw std::invalid_argument("[HpipmInterface] Inconsistent equality row counts.");
+      for (int k = 0; k <= N; ++k)
+        if ((*numEqualities)[k] < 0 || (*numEqualities)[k] > (*constraints)[k].f.size())
+          throw std::invalid_argument("[HpipmInterface] Equality row count exceeds constraint rows.");
+    }
 
     // === Dynamics ===
     std::vector<scalar_t*> AA(N, nullptr);
@@ -281,9 +291,40 @@ class HpipmInterface::Impl {
     // === Set and solve ===
     d_ocp_qp_set_all(AA.data(), BB.data(), bb.data(), QQ.data(), SS.data(), RR.data(), qq.data(), rr.data(), hidxbx, hlbx, hubx, hidxbu,
                      hlbu, hubu, CC.data(), DD.data(), llg.data(), uug.data(), hZl, hZu, hzl, hzu, hidxs, hlls, hlus, &qp_);
+    if (constraints) for (int k = 0; k <= N; ++k) {
+      // g(x,u)>=0 supplies only a lower bound. An upper bound of -g
+      // would silently turn it into an equality. Reset masks on every solve,
+      // including equality-only solves that reuse the same HPIPM allocation.
+      vector_t mask = vector_t::Ones((*constraints)[k].f.size());
+      if (numEqualities) mask.tail(mask.size() - (*numEqualities)[k]).setZero();
+      if (mask.size()) d_ocp_qp_set_ug_mask(k, mask.data(), &qp_);
+    }
+    if (robustWorkspace_) {
+      applySettings(settings_);
+      const int bytes = d_ocp_qp_ipm_ws_memsize(&dim_, &arg_);
+      ipmMem_.reserve(bytes);
+      d_ocp_qp_ipm_ws_create(&dim_, &arg_, &workspace_, ipmMem_.get());
+      robustWorkspace_ = false;
+    }
     d_ocp_qp_ipm_solve(&qp_, &qpSol_, &arg_, &workspace_);
 
-    if (verbose) {
+    int hpipmStatus = -1;
+    d_ocp_qp_ipm_get_status(&workspace_, &hpipmStatus);
+    if (numEqualities && (hpipmStatus == static_cast<int>(hpipm_status::MIN_STEP) ||
+                          hpipmStatus == static_cast<int>(hpipm_status::MAX_ITER))) {
+      // Retry the SAME QP with HPIPM's residual-refined square-root LQ
+      // factorization. Active obstacle faces can make the classical Riccati
+      // recursion lose stationarity although primal constraints are feasible.
+      // Keep iteration budget, tolerances, regularization and all QP rows.
+      applySettings(settings_, true);
+      const int bytes = d_ocp_qp_ipm_ws_memsize(&dim_, &arg_);
+      ipmMem_.reserve(bytes);
+      d_ocp_qp_ipm_ws_create(&dim_, &arg_, &workspace_, ipmMem_.get());
+      robustWorkspace_ = true;
+      d_ocp_qp_ipm_solve(&qp_, &qpSol_, &arg_, &workspace_);
+      d_ocp_qp_ipm_get_status(&workspace_, &hpipmStatus);
+    }
+    if (verbose || hpipmStatus != static_cast<int>(hpipm_status::SUCCESS)) {
       printStatus();
     }
 
@@ -295,8 +336,6 @@ class HpipmInterface::Impl {
     }
 
     // Return solver status
-    int hpipmStatus = -1;
-    d_ocp_qp_ipm_get_status(&workspace_, &hpipmStatus);
     return static_cast<hpipm_status>(hpipmStatus);
   }
 
@@ -520,6 +559,7 @@ class HpipmInterface::Impl {
 
   MemoryBlock ipmMem_;
   d_ocp_qp_ipm_ws workspace_;
+  bool robustWorkspace_ = false;
 };
 
 HpipmInterface::HpipmInterface(OcpSize ocpSize, const Settings& settings)
@@ -536,6 +576,13 @@ hpipm_status HpipmInterface::solve(const vector_t& x0, std::vector<VectorFunctio
                                    std::vector<VectorFunctionLinearApproximation>* constraints, vector_array_t& stateTrajectory,
                                    vector_array_t& inputTrajectory, bool verbose) {
   return pImpl_->solve(x0, dynamics, cost, constraints, stateTrajectory, inputTrajectory, verbose);
+}
+
+hpipm_status HpipmInterface::solve(const vector_t& x0, std::vector<VectorFunctionLinearApproximation>& dynamics,
+                                   std::vector<ScalarFunctionQuadraticApproximation>& cost,
+                                   std::vector<VectorFunctionLinearApproximation>* constraints, vector_array_t& stateTrajectory,
+                                   vector_array_t& inputTrajectory, bool verbose, const std::vector<int>& numEqualities) {
+  return pImpl_->solve(x0, dynamics, cost, constraints, stateTrajectory, inputTrajectory, verbose, &numEqualities);
 }
 
 std::vector<ScalarFunctionQuadraticApproximation> HpipmInterface::getRiccatiCostToGo(const VectorFunctionLinearApproximation& dynamics0,

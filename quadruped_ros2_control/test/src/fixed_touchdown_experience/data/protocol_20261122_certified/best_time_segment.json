@@ -1,0 +1,15 @@
+{
+  "selection": "Highest 10\u201316 cm mean over two adjacent remaining-time bins; tie favors shorter time",
+  "remaining_ms": [
+    300,
+    350
+  ],
+  "n": 800,
+  "success": 345,
+  "rate_percent": 43.125,
+  "overall_success": 1720,
+  "overall_n": 5600,
+  "overall_percent": 30.714285714285715,
+  "success_definition": "Instantiated AND complete remaining sphere-prism curve enclosure passes",
+  "posthoc": true
+}

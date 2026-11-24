@@ -27,9 +27,11 @@ struct SwingTrajectoryQpConfig {
     // Body envelope F behind the foot: a trailing calf bound sampled at these
     // horizontal distances, tilted by tan(theta) to follow the shank. Scaled by
     // the same C2 envelope so a touchdown next to a riser stays feasible.
-    double calfLength = 0.09;
+    double calfLength = 0.18;
     double calfSlope = 0.6;
-    int calfSamples = 3;
+    int calfSamples = 6;
+    bool enableShinSweepConstraint = true;
+    double shinClearanceMargin = 0.02;
     // Executability rows on the correction curve. Without them the QP happily
     // returns corrections the NMPC/WBC chain cannot track.
     double maxCorrection = 0.10;
@@ -71,6 +73,15 @@ class SwingTrajectoryQpOptimizer {
     // referenceZ by the contact envelope so fixed contact rows stay feasible.
     double terrainLowerBound(const Eigen::Vector2d& xy, const Eigen::Vector2d& heading,
                              double envelope, double referenceZ) const;
+    // Shin sweep lower bound: ensures the entire line from knee to foot clears
+    // terrain. The knee is above the foot; the shin slopes upward from foot to
+    // knee. Returns the minimum foot z such that no point on the shin collides.
+    double shinSweepLowerBound(const Eigen::Vector2d& footXY, const Eigen::Vector2d& heading,
+                               double kneeHeight, double envelope) const;
+    // Estimate knee height above foot at a given swing phase.
+    double estimateKneeHeightAboveFoot(double phase, const Eigen::Vector3d& liftOff,
+                                        const Eigen::Vector3d& touchDown,
+                                        const Eigen::VectorXd& zControls) const;
     bool solveQp(const Eigen::MatrixXd& hessian, const Eigen::MatrixXd& constraints,
                  const Eigen::VectorXd& lowerBounds, const Eigen::VectorXd& reference,
                  Eigen::VectorXd& solution, int& iterations) const;

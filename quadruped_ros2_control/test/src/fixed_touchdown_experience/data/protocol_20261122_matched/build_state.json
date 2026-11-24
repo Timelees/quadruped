@@ -1,0 +1,16 @@
+{
+  "build_finished": true,
+  "build_log": "log/build_2026-11-22_22-40-42",
+  "files": {
+    "build/ocs2_quadruped_controller/libocs2_quadruped_controller.so": "d9f8be62dc77b6b094718307835e3f4c13579b1fd1ae1c92c0d739d3e861a229",
+    "install/ocs2_quadruped_controller/lib/ocs2_quadruped_controller/libocs2_quadruped_controller.so": "b475244c272bb9ee005b4fbbf22b48db3d3c26acd5394b76993c4572cbd66162",
+    "build/fixed_touchdown_experience/feasibility_sweep": "89081c57a6ef08bc538cc981644a3af328411ca3858a480df7253d1dfdfc0667",
+    "build/fixed_touchdown_experience/mechanism_experiment": "30cebc2bcdb96a5a6ace46144e21c2f4cd5709a07629a64c5e1e52c3c37dee0d",
+    "src/quadruped_ros2_control/controllers/ocs2_quadruped_controller/src/interface/constraint/SwingTrajectoryPlanner.cpp": "4c2591ab8f4547bfea2b3c6c20c91bead044ced92bca8df78c4ea5d511357a83",
+    "src/quadruped_ros2_control/controllers/ocs2_quadruped_controller/src/interface/constraint/SwingOnlineReplanner.cpp": "b79c2fe03f06eb66603870d50e8ec8c98c7186d8d68d73824de752cd987b26b3",
+    "src/quadruped_ros2_control/controllers/ocs2_quadruped_controller/src/interface/constraint/TerrainSafetyCorridor.cpp": "b244cd67cf5e5ff1083a2b2ebada9f52fd3576307e0ebc426aabc5322e05d487",
+    "src/quadruped_ros2_control/test/src/fixed_touchdown_experience/src/feasibility_sweep.cpp": "b490c44c401f99d2d9a35a948c9f6c71d4b2301c30fc14ee97c64a4909129554",
+    "src/quadruped_ros2_control/controllers/ocs2_quadruped_controller/include/ocs2_quadruped_controller/interface/constraint/SwingOnlineReplanner.h": "edeeb65cd545ac9628c2fe164f92afddfcb3b05ccec2d4afc346db6dffe6e7ac",
+    "src/quadruped_ros2_control/controllers/ocs2_quadruped_controller/include/ocs2_quadruped_controller/interface/constraint/TerrainSafetyCorridor.h": "aea7de58b3cbbf73173d82ea89ffcba3b8d1bc545261e8827b8b3565a20aaf8f"
+  }
+}

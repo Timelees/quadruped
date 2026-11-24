@@ -250,6 +250,20 @@ namespace ocs2::legged_robot
         centroidalMomentumRate.noalias() -= Aj * jointAccel;
 
         Vector6 b = AbInv * centroidalMomentumRate;
+        // The original task is pure feedforward. Close the base tracking error
+        // with the continuous double-integrator Riccati solution, using the
+        // existing MPC pose/momentum costs and WBC acceleration cost. Project
+        // momentum weights into generalized base velocity at the desired pose.
+        Vector6 poseError=qDesired.head<6>()-q_measured_.head<6>();
+        for (int axis=3;axis<6;++axis) poseError[axis]=std::remainder(poseError[axis],2*M_PI);
+        const Vector6 velocityError=vDesired.head<6>()-v_measured_.head<6>();
+        for (int axis=0;axis<6;++axis) {
+            const double qv=(base_momentum_cost_.array()*
+                (Ab.col(axis)/info_.robotMass).array().square()).sum();
+            const double kp=std::sqrt(base_position_cost_[axis]/base_acceleration_cost_);
+            const double kd=std::sqrt(qv/base_acceleration_cost_+2*kp);
+            b[axis]+=kp*poseError[axis]+kd*velocityError[axis];
+        }
 
         return {a, b, matrix_t(), vector_t()};
     }
@@ -295,14 +309,24 @@ namespace ocs2::legged_robot
             if (!contact_flag_[i])
             {
                 // Fall back to the MPC PD target when no accepted swing is available.
-                const vector3_t baselineAccel = swing_kp_ * (posDesired[i] - posMeasured[i]) +
+                vector3_t baselineAccel = swing_kp_ * (posDesired[i] - posMeasured[i]) +
                     swing_kd_ * (velDesired[i] - velMeasured[i]);
                 SwingReference reference;
                 const bool haveReference = swing_reference_callback_ && swing_reference_callback_(i,reference);
                 if (haveReference) {
-                    posDesired[i]=reference.position; velDesired[i]=reference.velocity;
                     reference_foot_acceleration_.col(i)=reference.acceleration;
-                    foot_tracking_.col(i).tail<6>() << posDesired[i],velDesired[i];
+                    // Differentiate the MPC's existing hard Z equation:
+                    // vz-vref+k(z-zref)=0. This follows the MPC target's
+                    // acceleration without differentiating delivered policies.
+                    if (reference.verticalErrorGain>0.0 && !reference.onlineUpdate)
+                        baselineAccel.z() += reference.acceleration.z() - reference.verticalErrorGain *
+                            (velDesired[i].z()-reference.velocity.z());
+                    // Diagnostics must describe the target actually used below.
+                    // Ordinary swing tracks MPC, whereas an admitted online
+                    // replacement tracks the spline. Keep its acceleration in
+                    // the separate reference channel for safety diagnostics.
+                    if (reference.onlineUpdate)
+                        foot_tracking_.col(i).tail<6>() << reference.position,reference.velocity;
                 }
                 // Paper eq. 23: u_ref = pdd_ddot - Kp*e - Kv*edot.
                 // When a safety reference is available, use the full tracking law
@@ -373,6 +397,16 @@ namespace ocs2::legged_robot
         boost::property_tree::ptree pt;
         read_info(taskFile, pt);
         actuatorSafetyModel_ = pt.get<bool>("swingLegTask.actuatorSafetyModel", true);
+        matrix_t stateCost(info_.stateDim,info_.stateDim);
+        loadData::loadEigenMatrix(taskFile,"Q",stateCost);
+        base_position_cost_=stateCost.diagonal().segment<6>(6);
+        base_momentum_cost_=stateCost.diagonal().head<6>();
+        const double accelerationWeight=pt.get<double>("weight.baseAccel");
+        base_acceleration_cost_=accelerationWeight*accelerationWeight;
+        if (!base_position_cost_.allFinite() || !base_momentum_cost_.allFinite() ||
+            (base_position_cost_.array()<0).any() || (base_momentum_cost_.array()<0).any() ||
+            !std::isfinite(base_acceleration_cost_) || base_acceleration_cost_<=0)
+            throw std::invalid_argument("Invalid base Riccati tracking costs.");
         std::string prefix = "frictionConeTask.";
         if (verbose)
         {

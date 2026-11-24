@@ -1,0 +1,213 @@
+{
+  "decisions": [
+    {
+      "leg": 0,
+      "activation": 22.36,
+      "outcome": 4,
+      "reason": "candidate fixed-state constraint violated",
+      "compute_ms": 5.48807,
+      "remaining": 0.365,
+      "position_delta": 0.00619247
+    },
+    {
+      "leg": 0,
+      "activation": 22.45,
+      "outcome": 4,
+      "reason": "candidate fixed-state constraint violated",
+      "compute_ms": 4.77809,
+      "remaining": 0.275,
+      "position_delta": 0.010952
+    },
+    {
+      "leg": 0,
+      "activation": 22.54,
+      "outcome": 4,
+      "reason": "candidate fixed-state constraint violated",
+      "compute_ms": 6.3891,
+      "remaining": 0.185,
+      "position_delta": 0.0197334
+    },
+    {
+      "leg": 1,
+      "activation": 22.75,
+      "outcome": 4,
+      "reason": "candidate fixed-state constraint violated",
+      "compute_ms": 8.8888,
+      "remaining": 0.375,
+      "position_delta": 0.00676849
+    },
+    {
+      "leg": 1,
+      "activation": 22.845,
+      "outcome": 4,
+      "reason": "candidate fixed-state constraint violated",
+      "compute_ms": 8.90136,
+      "remaining": 0.28,
+      "position_delta": 0.0257551
+    },
+    {
+      "leg": 1,
+      "activation": 22.94,
+      "outcome": 4,
+      "reason": "candidate fixed-state constraint violated",
+      "compute_ms": 9.51718,
+      "remaining": 0.185,
+      "position_delta": 0.0185872
+    },
+    {
+      "leg": 0,
+      "activation": 23.145,
+      "outcome": 4,
+      "reason": "candidate fixed-state constraint violated",
+      "compute_ms": 5.14755,
+      "remaining": 0.38,
+      "position_delta": 0.00539149
+    },
+    {
+      "leg": 0,
+      "activation": 23.245,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.205569,
+      "remaining": 0.28,
+      "position_delta": 0.0338913
+    },
+    {
+      "leg": 0,
+      "activation": 23.33,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.136075,
+      "remaining": 0.195,
+      "position_delta": 0.103795
+    },
+    {
+      "leg": 0,
+      "activation": 23.965,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.261555,
+      "remaining": 0.36,
+      "position_delta": 0.00945213
+    },
+    {
+      "leg": 0,
+      "activation": 24.05,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.258559,
+      "remaining": 0.275,
+      "position_delta": 0.0696283
+    },
+    {
+      "leg": 2,
+      "activation": 24.335,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.32409,
+      "remaining": 0.39,
+      "position_delta": 0.136214
+    },
+    {
+      "leg": 2,
+      "activation": 24.43,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.31978,
+      "remaining": 0.295,
+      "position_delta": 0.0675676
+    },
+    {
+      "leg": 2,
+      "activation": 24.51,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.260284,
+      "remaining": 0.215,
+      "position_delta": 0.0418041
+    },
+    {
+      "leg": 3,
+      "activation": 24.755,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.163769,
+      "remaining": 0.37,
+      "position_delta": 0.0158658
+    },
+    {
+      "leg": 3,
+      "activation": 24.845,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.1749,
+      "remaining": 0.28,
+      "position_delta": 0.0824343
+    },
+    {
+      "leg": 3,
+      "activation": 24.935,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.133301,
+      "remaining": 0.19,
+      "position_delta": 0.156865
+    },
+    {
+      "leg": 2,
+      "activation": 25.14,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.347728,
+      "remaining": 0.385,
+      "position_delta": 0.342058
+    },
+    {
+      "leg": 2,
+      "activation": 25.235,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.349942,
+      "remaining": 0.29,
+      "position_delta": 0.235128
+    },
+    {
+      "leg": 2,
+      "activation": 25.325,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.188007,
+      "remaining": 0.2,
+      "position_delta": 0.0913941
+    },
+    {
+      "leg": 3,
+      "activation": 25.565,
+      "outcome": 4,
+      "reason": "candidate IK workspace bounds invalid",
+      "compute_ms": 3.98361,
+      "remaining": 0.36,
+      "position_delta": 0.0398051
+    },
+    {
+      "leg": 3,
+      "activation": 25.65,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.265857,
+      "remaining": 0.275,
+      "position_delta": 0.0141277
+    },
+    {
+      "leg": 3,
+      "activation": 25.745,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.175362,
+      "remaining": 0.18,
+      "position_delta": 0.249323
+    }
+  ],
+  "applied": [],
+  "applied_envelopes": []
+}

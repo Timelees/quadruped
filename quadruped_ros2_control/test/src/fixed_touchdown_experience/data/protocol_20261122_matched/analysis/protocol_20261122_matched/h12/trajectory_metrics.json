@@ -1,0 +1,22 @@
+{
+  "physical_commit": false,
+  "start": 0,
+  "activation": 0.065,
+  "end": 0.4,
+  "old_min_clearance_m": -0.03397969449645255,
+  "new_min_clearance_m": 0.0,
+  "sparse_count": 3,
+  "sparse_all_safe": true,
+  "sparse_negative": 0,
+  "baseline_30_negative": 10,
+  "terminal_residuals": [
+    5.551115123125783e-17,
+    3.469446951953614e-18,
+    1.4542137795292625e-13
+  ],
+  "activation_residuals": [
+    0.0,
+    2.7755575615628914e-16,
+    1.3798817220805397e-13
+  ]
+}

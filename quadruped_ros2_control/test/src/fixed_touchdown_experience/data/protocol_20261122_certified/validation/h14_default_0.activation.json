@@ -1,0 +1,12 @@
+[
+  {
+    "leg_pass": false,
+    "leg": 1,
+    "activation": 7.04,
+    "actual_time": 7.045,
+    "delay_s": 0.0,
+    "position_error_m": 0.0,
+    "velocity_error_mps": 0.0,
+    "reason": "terminal_changed"
+  }
+]

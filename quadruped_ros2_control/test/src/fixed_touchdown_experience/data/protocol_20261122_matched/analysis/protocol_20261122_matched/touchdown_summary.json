@@ -1,0 +1,51 @@
+{
+  "task_sha256": "4b23449161861fdef6137900dc4003fe2a14a4a34ea6415fe448ca2e89b9a545",
+  "controller_sha256": "ba5412fbdf673da4e05224f801f8a57456b9f10ce73af4ed26367456edcac87b",
+  "heights": {
+    "10": {
+      "eligible": 104,
+      "selected": 100,
+      "within_15_ms": 64,
+      "within_15_percent": 64.0,
+      "outside_20_ms": 24,
+      "runs": 24,
+      "results": {
+        "fell": 23,
+        "destination_not_stable": 1
+      },
+      "completed_crossings": 8,
+      "runs_with_crossing": 8,
+      "replans_applied": 0
+    },
+    "12": {
+      "eligible": 102,
+      "selected": 100,
+      "within_15_ms": 70,
+      "within_15_percent": 70.0,
+      "outside_20_ms": 21,
+      "runs": 19,
+      "results": {
+        "fell": 16,
+        "wbc_invalid": 2,
+        "destination_not_stable": 1
+      },
+      "completed_crossings": 2,
+      "runs_with_crossing": 2,
+      "replans_applied": 0
+    },
+    "14": {
+      "eligible": 105,
+      "selected": 100,
+      "within_15_ms": 68,
+      "within_15_percent": 68.0,
+      "outside_20_ms": 26,
+      "runs": 24,
+      "results": {
+        "fell": 24
+      },
+      "completed_crossings": 1,
+      "runs_with_crossing": 1,
+      "replans_applied": 0
+    }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "h12_default_000": {
+    "n_frames": 671,
+    "min_foot_to_bar_mm": -2.27565199634602,
+    "leg": "RF",
+    "minimum_time_s": 36.357,
+    "first_sample_below_minus_1_mm_s": 36.027,
+    "final_pose_ros_time_s": 36.471
+  },
+  "h14_default_000": {
+    "n_frames": 413,
+    "min_foot_to_bar_mm": -0.6070938008792791,
+    "leg": "RF",
+    "minimum_time_s": 24.327,
+    "first_sample_below_minus_1_mm_s": null,
+    "final_pose_ros_time_s": 24.766
+  }
+}

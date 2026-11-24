@@ -12,11 +12,13 @@ namespace ocs2::legged_robot {
 
 // All corridor planes use the SPHERE CENTRE in the map frame, a^T p <= b.
 // The controller's spline uses the foot contact reference: p_c = p_ref + r*e_z.
+enum class CorridorPlaneSource { FootObstacle, SearchBoundary, LowerLeg };
 struct CorridorHalfSpace {
     Eigen::Vector3d normal = Eigen::Vector3d::UnitZ();  // unit length
     double geometricOffset = 0.0;
     double planningOffset = 0.0;  // geometricOffset - support_E(normal)
     double basisMargin = 0.0;
+    CorridorPlaneSource source = CorridorPlaneSource::FootObstacle;
 };
 
 struct CorridorPolytope {
@@ -34,6 +36,8 @@ struct CorridorConfig {
     double lateralExtent = 0.15;
     double longitudinalExtent = 0.04;
     double verticalExtent = 0.08;
+    // Hard tip-height ceiling above touchdown, also after repeated updates.
+    double maxHeight = 0.20;
     double footRadius = 0.019;
     double terrainRiseRate = 0.0;   // upper height variation [m/s]
     double heightError = 0.0;       // one-sided physical elevation error [m]
@@ -41,6 +45,9 @@ struct CorridorConfig {
     double geometricClearance = 0.001;  // strict gap to the inflated obstacle
     double trackingMargin = 0.02;  // Euclidean position error ball
     double numericalMargin = 1e-7; // additional distance reserved in QP rows
+    // Extra gap required to choose a fixed-XY separating face. This changes
+    // face selection only; it never relaxes geometric or planning offsets.
+    double horizontalSeparationReserve = 0.0;
     // Contact transitions retain the controller's existing contact-envelope rows.
     // Only [contactPhase, 1-contactPhase] has the non-contact corridor certificate.
     double contactPhase = 0.10;
@@ -60,6 +67,9 @@ struct TerrainSafetyCorridor {
     double mapToTouchdown = 0.0;
     double mapHeightMargin = 0.0;
     double start = 0.0, end = 0.0;
+    // Unknown columns veto certification while known obstacle cells can still
+    // constrain the existing best-effort fallback trajectory.
+    bool hasUnknownTerrain = false;
     bool valid = false;
     std::string failureReason;
 };
@@ -95,7 +105,8 @@ struct CorridorLinearConstraints {
     Eigen::MatrixXd A;
     Eigen::VectorXd b;
 };
-CorridorLinearConstraints corridorControlPointConstraints(const TerrainSafetyCorridor& corridor);
+CorridorLinearConstraints corridorControlPointConstraints(const TerrainSafetyCorridor& corridor,
+                                                         bool allowIncompleteCoverage = false);
 
 // Geometric-set barrier, for double-integrator sphere-centre dynamics p''=u+w:
 // accelerationNormal.dot(u) >= lowerBound. Disturbance support bounds a^T w.

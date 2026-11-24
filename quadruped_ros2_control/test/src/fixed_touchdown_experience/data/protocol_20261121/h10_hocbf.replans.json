@@ -1,0 +1,249 @@
+{
+  "decisions": [
+    {
+      "leg": 1,
+      "activation": 21.87,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.174009,
+      "remaining": 0.365,
+      "position_delta": 0.00678529
+    },
+    {
+      "leg": 1,
+      "activation": 21.955,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.144997,
+      "remaining": 0.28,
+      "position_delta": 0.0104741
+    },
+    {
+      "leg": 0,
+      "activation": 22.265,
+      "outcome": 4,
+      "reason": "candidate fixed-state constraint violated",
+      "compute_ms": 6.25607,
+      "remaining": 0.37,
+      "position_delta": 0.00807446
+    },
+    {
+      "leg": 0,
+      "activation": 22.34,
+      "outcome": 4,
+      "reason": "candidate fixed-state constraint violated",
+      "compute_ms": 8.12033,
+      "remaining": 0.295,
+      "position_delta": 0.0227695
+    },
+    {
+      "leg": 0,
+      "activation": 22.42,
+      "outcome": 4,
+      "reason": "candidate fixed-state constraint violated",
+      "compute_ms": 8.44039,
+      "remaining": 0.215,
+      "position_delta": 0.0221394
+    },
+    {
+      "leg": 1,
+      "activation": 22.65,
+      "outcome": 4,
+      "reason": "candidate QP failed: Initial QP could not be solved due to infeasibility! (variables=30, rows=182, iterations=39)",
+      "compute_ms": 6.08306,
+      "remaining": 0.385,
+      "position_delta": 0.00432111
+    },
+    {
+      "leg": 1,
+      "activation": 22.725,
+      "outcome": 4,
+      "reason": "candidate fixed-state constraint violated",
+      "compute_ms": 4.43103,
+      "remaining": 0.31,
+      "position_delta": 0.0281601
+    },
+    {
+      "leg": 1,
+      "activation": 22.815,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.134894,
+      "remaining": 0.22,
+      "position_delta": 0.0824249
+    },
+    {
+      "leg": 1,
+      "activation": 22.91,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.09458,
+      "remaining": 0.125,
+      "position_delta": 0.146413
+    },
+    {
+      "leg": 1,
+      "activation": 23.455,
+      "outcome": 4,
+      "reason": "candidate QP failed: Initial QP could not be solved due to infeasibility! (variables=30, rows=182, iterations=28)",
+      "compute_ms": 7.15348,
+      "remaining": 0.38,
+      "position_delta": 0.00246497
+    },
+    {
+      "leg": 1,
+      "activation": 23.545,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.143179,
+      "remaining": 0.29,
+      "position_delta": 0.0500836
+    },
+    {
+      "leg": 1,
+      "activation": 24.25,
+      "outcome": 4,
+      "reason": "candidate QP failed: Initial QP could not be solved due to infeasibility! (variables=30, rows=182, iterations=36)",
+      "compute_ms": 7.40994,
+      "remaining": 0.385,
+      "position_delta": 0.00568262
+    },
+    {
+      "leg": 1,
+      "activation": 24.345,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.218141,
+      "remaining": 0.29,
+      "position_delta": 0.0593133
+    },
+    {
+      "leg": 2,
+      "activation": 25.045,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.21754,
+      "remaining": 0.39,
+      "position_delta": 0.0317868
+    },
+    {
+      "leg": 1,
+      "activation": 25.075,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.054432,
+      "remaining": 0.36,
+      "position_delta": 0.162065
+    },
+    {
+      "leg": 2,
+      "activation": 25.135,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.190366,
+      "remaining": 0.3,
+      "position_delta": 0.113965
+    },
+    {
+      "leg": 1,
+      "activation": 25.17,
+      "outcome": 6,
+      "reason": "no current terrain corridor certificate",
+      "compute_ms": 0.092348,
+      "remaining": 0.265,
+      "position_delta": 0.183985
+    },
+    {
+      "leg": 2,
+      "activation": 25.205,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.150672,
+      "remaining": 0.23,
+      "position_delta": 0.125777
+    },
+    {
+      "leg": 1,
+      "activation": 25.24,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.254809,
+      "remaining": 0.195,
+      "position_delta": 0.276822
+    },
+    {
+      "leg": 2,
+      "activation": 25.29,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.101812,
+      "remaining": 0.145,
+      "position_delta": 0.155384
+    },
+    {
+      "leg": 1,
+      "activation": 25.85,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.276876,
+      "remaining": 0.385,
+      "position_delta": 0.138696
+    },
+    {
+      "leg": 1,
+      "activation": 25.94,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.234387,
+      "remaining": 0.295,
+      "position_delta": 0.139749
+    },
+    {
+      "leg": 1,
+      "activation": 26.02,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.206397,
+      "remaining": 0.215,
+      "position_delta": 0.232613
+    },
+    {
+      "leg": 1,
+      "activation": 26.11,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.1276,
+      "remaining": 0.125,
+      "position_delta": 0.29896
+    },
+    {
+      "leg": 3,
+      "activation": 26.265,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.43517,
+      "remaining": 0.37,
+      "position_delta": 0.0909323
+    },
+    {
+      "leg": 3,
+      "activation": 26.35,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.312833,
+      "remaining": 0.285,
+      "position_delta": 0.207284
+    },
+    {
+      "leg": 3,
+      "activation": 26.435,
+      "outcome": 3,
+      "reason": "state outside correction gate",
+      "compute_ms": 0.227008,
+      "remaining": 0.2,
+      "position_delta": 0.304113
+    }
+  ],
+  "applied": [],
+  "applied_envelopes": []
+}
