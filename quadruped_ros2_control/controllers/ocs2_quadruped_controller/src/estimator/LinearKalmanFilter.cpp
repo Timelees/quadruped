@@ -9,6 +9,7 @@
 #include <cstring>
 
 #include <ocs2_quadruped_controller/estimator/LinearKalmanFilter.h>
+#include <ocs2_quadruped_controller/estimator/PositionObservation.h>
 #include <ocs2_quadruped_controller/interface/SwitchedModelReferenceManager.h>
 #include <ocs2_core/misc/LoadData.h>
 
@@ -21,9 +22,8 @@ constexpr ocs2::scalar_t kTrotCycleDuration = 0.6;
 constexpr int kTrotGaitSampleCount = 12;
 
 bool isPureTrotGait(ocs2::scalar_t current_time,
-                      const ocs2::legged_robot::SwitchedModelReferenceManager& reference_manager)
+                      const ocs2::ModeSchedule& mode_schedule)
 {
-    const auto& mode_schedule = reference_manager.getModeSchedule();
     if (mode_schedule.modeSequence.empty())
     {
         return false;
@@ -146,6 +146,11 @@ namespace ocs2::legged_robot
         scalar_t dt = period.seconds(); // 控制器时间周期
         controller_time_ += dt;
         updateJointStates();            // 更新关节状态
+        updateImu();
+        // Contact force/height and KF observations must use the same current
+        // sensor sample. The contact path previously read last tick's IMU/FK
+        // together with this tick's joints, especially harmful at touchdown.
+        computeForwardKinematics();
 
         // 使用 ContactEstimator 估计足端接触状态和足端力
         if (use_contact_estimator_ && contact_estimator_)
@@ -181,7 +186,7 @@ namespace ocs2::legged_robot
             auto foot_forces = contact_estimator_->getFootForces();
 
             const bool is_trot_gait =
-                reference_manager_ptr_ && isPureTrotGait(controller_time_, *reference_manager_ptr_);
+                isPureTrotGait(controller_time_, executionModeSchedule());
             contact_estimator_->setControllerTime(controller_time_);
             contact_estimator_->setTrotGaitActive(is_trot_gait);
             // 更新接触估计
@@ -198,7 +203,6 @@ namespace ocs2::legged_robot
         {
             updateContact(); // 使用原有的接触更新逻辑
         }
-        updateImu(); // 获取 IMU 数据
 
         a_.block(0, 3, 3, 3) = dt * matrix3_t::Identity();
         b_.block(0, 0, 3, 3) = 0.5 * dt * dt * matrix3_t::Identity();
@@ -207,7 +211,6 @@ namespace ocs2::legged_robot
         q_.block(3, 3, 3, 3) = (dt * 9.81f / 20.f) * matrix3_t::Identity();
         q_.block(6, 6, dimContacts_, dimContacts_) = dt * matrix_t::Identity(dimContacts_, dimContacts_);
 
-        computeForwardKinematics(); // 计算前向运动学
         // 从基座坐标系原点（世界系原点）到足端的向量（世界系），用于观测模型
         const auto eePos = ee_kinematics_->getPosition(vector_t());
         const auto eeVel = ee_kinematics_->getVelocity(vector_t(), vector_t());
@@ -233,6 +236,7 @@ namespace ocs2::legged_robot
             contact_prob = contact_estimator_->getContactProbabilities();
         }
 
+        vector_t contactDrift = vector_t::Zero(dimContacts_);
         for (int i = 0; i < numContacts_; i++)
         {
             int i1 = 3 * i;
@@ -251,7 +255,16 @@ namespace ocs2::legged_robot
             // Foot position observation (same as before)
             ps_.segment(3 * i, 3) = -eePos[i];
             ps_.segment(3 * i, 3)[2] += foot_radius_;
-            vs_.segment(3 * i, 3) = -eeVel[i];
+            // The state stores the point directly below the sphere centre,
+            // reselected at every sample. Under no slip the centre rolls with
+            // v_c = -omega x (0,0,-r), rather than remaining fixed. Use that
+            // same velocity in BOTH the base observation and foot prediction.
+            // The vertical normal matches the WBC contact/friction model.
+            const auto footMotion = pinocchio::getFrameVelocity(pinocchio_interface_.getModel(),
+                pinocchio_interface_.getData(), info_.endEffectorFrameIndices[i], pinocchio::LOCAL_WORLD_ALIGNED);
+            const vector3_t rollingVelocity = -footMotion.angular().cross(vector3_t(0., 0., -foot_radius_));
+            vs_.segment<3>(3 * i) = rollingVelocity - eeVel[i];
+            if (isContact) contactDrift.segment<3>(3 * i) = dt * rollingVelocity;
         }
 
         vector3_t g(0, 0, -9.81);
@@ -260,6 +273,7 @@ namespace ocs2::legged_robot
         vector_t y(numObserve_);
         y << ps_, vs_, feet_heights_;
         xHat_ = a_ * xHat_ + b_ * accel;
+        xHat_.tail(dimContacts_) += contactDrift;
         matrix_t at = a_.transpose();
         matrix_t pm = a_ * p_ * at + q;
         matrix_t cT = c_.transpose();
@@ -308,7 +322,7 @@ namespace ocs2::legged_robot
             
             // Ground Truth 对比日志仅在纯 trot 步态下写入，避免站立/切步态阶段污染评估数据
             const bool is_trot_gait =
-                reference_manager_ptr_ && isPureTrotGait(controller_time_, *reference_manager_ptr_);
+                isPureTrotGait(controller_time_, executionModeSchedule());
             if (ground_truth_enabled_ && sim_mode_ && is_trot_gait)
             {
                 const Eigen::Vector3d gt_rot_zyx = quatToZyx(gt_orientation_);
@@ -443,18 +457,14 @@ namespace ocs2::legged_robot
                          msg.pose.pose.position.y,
                          msg.pose.pose.position.z);
 
-        // 将位置直接赋值到 KF 状态估计 (消除位置漂移)
-        xHat_.segment<3>(0) = newPos;
-
-        // 重新计算足端位置 (基于校正后的位置状态)
-        const auto eePos = ee_kinematics_->getPosition(vector_t());
+        const Eigen::Map<const Eigen::Matrix<double,6,6,Eigen::RowMajor>>
+            sensorCovariance(msg.pose.covariance.data());
+        if (!fuseExternalPosition(xHat_,p_,newPos,sensorCovariance.topLeftCorner<3,3>())) return;
 
         for (size_t i = 0; i < numContacts_; ++i)
         {
-            // 更新状态向量中的足端位置 (world 系绝对位置)
-            xHat_.segment<3>(6 + i * 3) = newPos + eePos[i];
-            xHat_(6 + i * 3 + 2) -= foot_radius_; // 减去足端半径
-            // 如果足端接触地面，更新足端高度测量值
+            // The correlated KF update already corrects the contact positions.
+            // Preserve their filtered relative geometry and sphere convention.
             if (contact_flag_[i])
             {
                 feet_heights_[i] = xHat_(6 + i * 3 + 2);
@@ -596,6 +606,21 @@ namespace ocs2::legged_robot
         }
     }
 
+    const ModeSchedule& KalmanFilterEstimate::executionModeSchedule() const
+    {
+        // Called on the control thread, which also owns MRT policy activation.
+        // A speculative MPC schedule can be delayed or rejected at activation.
+        if (mpc_mrt_interface_) {
+            try { return mpc_mrt_interface_->getPolicy().modeSchedule_; }
+            catch (const std::runtime_error&) {} // First policy has not activated yet.
+            static const ModeSchedule initialStance({}, {STANCE});
+            return initialStance;
+        }
+        if (reference_manager_ptr_) return reference_manager_ptr_->getModeSchedule();
+        static const ModeSchedule initialStance({}, {STANCE});
+        return initialStance;
+    }
+
     void KalmanFilterEstimate::getGaitPhaseFromMPC(scalar_t current_time,
                                                    std::array<scalar_t, 4> &contact_phase,
                                                    std::array<scalar_t, 4> &swing_phase)
@@ -604,13 +629,7 @@ namespace ocs2::legged_robot
         contact_phase.fill(0.5); // 支撑相中间值
         swing_phase.fill(-1.0);  // -1.0 表示不在摆动相
 
-        if (!reference_manager_ptr_)
-        {
-            return;
-        }
-
-        // 从 MPC 获取 ModeSchedule
-        const auto &modeSchedule = reference_manager_ptr_->getModeSchedule();
+        const auto &modeSchedule = executionModeSchedule();
 
         // 获取每条腿的接触相位
         const auto contactPhasePerLeg = getContactPhasePerLeg(current_time, modeSchedule);

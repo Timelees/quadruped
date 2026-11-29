@@ -1,5 +1,8 @@
 # minvo_test
 
+**当前论文场景：控制器规划入口与横轴已统一**。见 [SCENE_COMPARISON.md](SCENE_COMPARISON.md)。两包均调用生产 updateTerrain，楼梯参考与优化轨迹均已校验一致，新数据/图已生成。下文独立 Bézier 优化、虚拟跨越带、0.3 s 等描述为历史实验。
+
+
 当前在线集成与楼梯/平台重复验证（2026-11-18）：见工作区根目录 `QUICK_START.md` 和相邻 `terrainSafetyCorridor_test/VALIDATION.md`。本包合成场景保留各自配置，不能把其摆高/时长视为当前在线参数。
 
 论文使用说明：[第5章：数据、图片含义与章节对应](docs/第5章_数据图片说明与章节对应.md)，包含CSV字段解释、图题建议、章节映射和结论边界。

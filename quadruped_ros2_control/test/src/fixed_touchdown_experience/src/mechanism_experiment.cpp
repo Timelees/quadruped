@@ -1,3 +1,5 @@
+// 文件功能：运行固定触地在线重规划器的离线机制扫描，并执行工作空间、非接触走廊和落地约束回归检查。
+// 输入输出：参数 OUTPUT_DIRECTORY TASK_INFO [OBSTACLE_CENTRE]；输出 mechanism_scan.csv、mechanism_events.jsonl、trace 与汇总；不是整机执行。
 // Production algorithm experiment. This is NOT robot execution or a success-rate trial.
 #include <algorithm>
 #include <chrono>
@@ -12,24 +14,29 @@
 using namespace ocs2::legged_robot;
 namespace
 {
+    // 类型职责：提供高度和中心可调的单条障碍地形。
     class Bar final : public TerrainInterface
     {
     public:
         double height = .10, centre = .15;
+        // 函数功能：返回障碍足印内的顶面高度，外部为地面。
         double getHeight(double x, double y) const override
         {
             return std::abs(x - centre) <= .015 && std::abs(y) <= .5 ? height : 0.;
         }
+        // 函数功能：返回该测试地形的支撑面和障碍棱柱；具体几何由所在测试类定义。
         std::vector<TerrainPrism> getPrisms(const Eigen::Vector2d &, const Eigen::Vector2d &) const override
         {
             return {{{-3, -2}, {3, 2}, 0}, {{centre - .015, -.5}, {centre + .015, .5}, height}};
         }
     };
+    // 函数功能：检查实验不变量，失败时抛出带诊断信息的异常。
     void require(bool b, const std::string &message)
     {
         if (!b)
             throw std::runtime_error(message);
     }
+    // 函数功能：构造固定 0.4 s 触地、0.2 m 步长的七控制点旧参考，作为扫描共同起点。
     BSpline reference()
     {
         auto s = createSwingHeightBSpline(0, .4, 0, .10, .085, 0, -.03);
@@ -40,6 +47,7 @@ namespace
         return s;
     }
     // Sphere versus ground and axis-aligned solid box: independent signed-distance oracle.
+    // 函数功能：计算接触点加足半径后的球体与障碍盒、地面的最小有符号净空，独立于走廊约束。
     double distance(const Eigen::Vector3d &tip, const Bar &bar)
     {
         const Eigen::Vector3d p = tip + .019 * Eigen::Vector3d::UnitZ();
@@ -47,6 +55,7 @@ namespace
         const Eigen::Vector3d q = (p - centre).cwiseAbs() - Eigen::Vector3d(.015, .5, bar.height / 2);
         return std::min(tip.z(), q.cwiseMax(0.).norm() + std::min(q.maxCoeff(), 0.) - .019);
     }
+    // 函数功能：在 after 至 0.30 s 中段密集采样最小净空，仅用于诊断，不作为连续安全证明。
     double minimum(const BSpline &s, double after, const Bar &b)
     {
         double m = 1.;
@@ -57,6 +66,7 @@ namespace
         }
         return m;
     }
+    // 函数功能：将指定名称的样条节点与 XYZ 控制点写入事件 JSON。
     void emit(std::ostream &f, const char *key, const BSpline &s)
     {
         f << ",\"" << key << "\":{\"knots\":[";
@@ -68,6 +78,7 @@ namespace
             f << (i ? "," : "") << "[" << c(i, 0) << "," << c(i, 1) << "," << c(i, 2) << "]";
         f << "]}";
     }
+    // 函数功能：将走廊重映射到新样条，导出 MINVO 单元映射、平面和数值裕量，供 Python 独立复核。
     void emitCertificate(std::ostream &f, const BSpline &s, const TerrainSafetyCorridor &corridor)
     {
         const auto mapped = SwingOnlineReplanner::remapCorridor(s, corridor, 0, .4);
@@ -96,6 +107,7 @@ namespace
         f << "]}";
     }
 }
+// 函数功能：扫描高度、发现时刻及传输延迟，记录准入和修复事件，并检查无效状态、工作空间及落地障碍约束。
 int main(int argc, char **argv)
 {
     if (argc != 3 && argc != 4)
@@ -119,25 +131,38 @@ int main(int argc, char **argv)
     const auto cfg = settings.replanConfig;
     require(qp.safetyCorridorEnabled && cfg.enabled, "controller corridor/replan must be enabled");
     SwingOnlineReplanner replanner(cfg);
+    SwingTrajectoryQpOptimizer optimizer(qp, terrain);
     int admitted = 0, repairs = 0, total = 0;
     bool saved = false;
-    for (double height : {.10, .12, .14})
+    const double studyCentre = terrain->centre;
+    for (double height : {.10, .12, .14, .065})
         for (double reveal : {.02, .04, .06, .08, .10, .12, .14})
+        {
+            // Include one earlier, lower obstacle as a functional check while retaining the original sweep.
+            if (height == .065 && reveal != .02) continue;
+            terrain->height = height;
+            terrain->centre = height == .065 ? .138 : studyCentre;
+            const auto p = old.getPosition(reveal), v = old.getVelocity(reveal), a = old.getAcceleration(reveal);
+            const SwingTrajectoryQpOptimizer::RemainingSwing remaining{0.,old.getPosition(0.),
+                Eigen::Vector3d(cfg.maxVelocity,cfg.maxAcceleration,cfg.maxJerk)};
+            const auto begin = std::chrono::steady_clock::now();
+            const auto seed = replanner.stateMatchedSeed(old,reveal,.4,p,v,a);
+            const auto planned = optimizer.optimizeSwingTrajectory(seed,reveal,.4,p,old.getPosition(.4),
+                {}, {reveal,1.}, {}, {}, &remaining);
+            const bool planAdmitted = planned.valid() && planned.corridorCertified &&
+                planned.certificate.status == CollisionStatus::ProvenSafe;
+            const double solveMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
+            const auto& corridor = planned.corridor;
+            const std::string planReason = corridor.failureReason.empty() ?
+                "remaining QP or its full collision certificate unavailable" : corridor.failureReason;
             for (double delay : {0., .005, .015, .03})
             {
                 ++total;
-                terrain->height = height;
-                auto corridor = replanner.buildStateMatchedCorridor(*terrain, old, qp.corridorConfig,
-                    qp.subdivisionsPerSpan, {0, 1}, 0, reveal, .4, old.getPosition(reveal),
-                    old.getVelocity(reveal), old.getAcceleration(reveal));
-                const auto begin = std::chrono::steady_clock::now();
-                const auto planned = replanner.admit(old, corridor, 0, reveal, .4, old.getPosition(reveal), old.getVelocity(reveal), old.getAcceleration(reveal));
-                const double solveMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
                 const double now = reveal + delay;
                 SwingReplanDecision instance;
                 const auto gate = std::chrono::steady_clock::now();
-                if (planned.admitted())
-                    instance = replanner.instantiate(planned.candidate, corridor, 0, now, .4,
+                if (planAdmitted)
+                    instance = replanner.instantiate(*planned.bspline, corridor, 0, now, .4,
                                                      old.getPosition(now), old.getVelocity(now), old.getAcceleration(now));
                 if (instance.admitted() && SwingCollisionCertifier(terrain, qp.collisionCheck)
                         .check(instance.candidate, settings.footRadius).status != CollisionStatus::ProvenSafe) {
@@ -147,8 +172,8 @@ int main(int argc, char **argv)
                 const double gateMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - gate).count();
                 const double oldMin = minimum(old, std::max(.1, now), *terrain);
                 const double newMin = instance.admitted() ? minimum(instance.candidate, std::max(.1, now), *terrain) : oldMin;
-                scan << height << ',' << reveal << ',' << delay << ',' << planned.admitted() << ',' << instance.admitted() << ',' << oldMin << ',' << newMin << ',' << solveMs << ',' << gateMs << ','
-                     << '"' << (planned.admitted() ? instance.reason : planned.reason) << '"' << '\n';
+                scan << height << ',' << reveal << ',' << delay << ',' << planAdmitted << ',' << instance.admitted() << ',' << oldMin << ',' << newMin << ',' << solveMs << ',' << gateMs << ','
+                     << '"' << (planAdmitted ? instance.reason : planReason) << '"' << '\n';
                 if (!instance.admitted())
                     continue;
                 ++admitted;
@@ -169,7 +194,7 @@ int main(int argc, char **argv)
                 events << "{\"evidence\":\"production_algorithm_offline\",\"physical_commit\":false,\"height\":" << height << ",\"reveal\":" << reveal
                        << ",\"centre\":" << terrain->centre << ",\"now\":" << now << ",\"start\":0,\"end\":0.4,\"old_clearance\":" << oldMin << ",\"new_clearance\":" << newMin;
                 emit(events, "old", old);
-                emit(events, "planned", planned.candidate);
+                emit(events, "planned", *planned.bspline);
                 emit(events, "new", ref);
                 emitCertificate(events, ref, corridor);
                 events << "}\n";
@@ -186,7 +211,7 @@ int main(int argc, char **argv)
                         const auto p = old.getPosition(t);
                         const auto &s = active ? ref : old;
                         const auto pn = s.getPosition(t);
-                        const auto &direct = t >= reveal ? planned.candidate : old;
+                        const auto &direct = t >= reveal ? *planned.bspline : old;
                         trace << t << ',' << p.x() << ',' << p.z() << ',' << old.getVelocity(t).z() << ',' << old.getAcceleration(t).z() << ','
                               << direct.getPosition(t).z() << ',' << direct.getVelocity(t).z() << ',' << direct.getAcceleration(t).z() << ','
                               << pn.x() << ',' << pn.z() << ',' << s.getVelocity(t).z() << ',' << s.getAcceleration(t).z() << ','
@@ -194,27 +219,21 @@ int main(int argc, char **argv)
                     }
                 }
             }
-    // Invalid workspace must reject, including a fixed activation outside the interval.
+        }
+    // Wide corridor to isolate activation and terminal boundary checks.
     const auto box = []()
     {TerrainSafetyCorridor c;c.valid=true;c.start=0;c.end=1;CorridorPolytope cell;cell.start=0;cell.end=1;
         for(int k=0;k<3;++k)for(double sign:{-1.,1.})cell.halfSpaces.push_back({sign*Eigen::Vector3d::Unit(k),3,2.9});c.cells.push_back(cell);return c; }();
     const double t = .1;
-    require(!replanner.admit(old, box, 0, t, .4, old.getPosition(t), old.getVelocity(t), old.getAcceleration(t),
-                             [](double, const Eigen::Vector3d &)
-                             { return Eigen::Vector2d::Constant(std::numeric_limits<double>::quiet_NaN()).eval(); })
-                 .admitted(),
-            "invalid IK admitted");
     require(!replanner.instantiate(old, box, 0, t, .4, old.getPosition(t), old.getVelocity(t), Eigen::Vector3d::Constant(NAN)).admitted(), "missing allocated acceleration admitted");
-    require(!replanner.admit(old, box, 0, t, .4, old.getPosition(t), old.getVelocity(t), old.getAcceleration(t),
-                             [](double, const Eigen::Vector3d &)
-                             { return Eigen::Vector2d(-.1, -.05); })
-                 .admitted(),
-            "unreachable activation admitted");
-    require(!replanner.admit(old, box, 0, t, .4, old.getPosition(t), old.getVelocity(t), old.getAcceleration(t),
-                             [](double time, const Eigen::Vector3d &)
-                             { return time > .399 ? Eigen::Vector2d(-.1, -.05) : Eigen::Vector2d(-1, 1); })
-                 .admitted(),
-            "unreachable fixed terminal admitted");
+    auto blockedTerminal = box;
+    blockedTerminal.cells.push_back(box.cells.front());
+    blockedTerminal.cells.back().start = .95;
+    auto& terminalPlane = blockedTerminal.cells.back().halfSpaces[4];
+    terminalPlane.geometricOffset = terminalPlane.planningOffset = old.getPosition(.4).z() - .02;
+    require(!replanner.admit(old, blockedTerminal, 0, t, .4,
+                             old.getPosition(t), old.getVelocity(t), old.getAcceleration(t)).admitted(),
+            "fixed terminal outside its corridor admitted");
     BSpline constant(5);
     Eigen::VectorXd zeros = Eigen::VectorXd::Zero(6), height = Eigen::VectorXd::Constant(6, .0495);
     constant.setControlPoints(zeros, zeros, height);
@@ -229,10 +248,13 @@ int main(int argc, char **argv)
                  .admitted(),
             "nonzero activation family escaped its planning face");
     // Both noncontact entry points must retain the target-top obstacle row.
+    // 类型职责：构造抬高地面和目标顶面，比较完整区间与剩余区间的非接触约束。
     class Raised final : public TerrainInterface
     {
     public:
+        // 函数功能：返回 Raised 测试中的固定 10 cm 支撑面高度。
         double getHeight(double, double) const override { return .10; }
+        // 函数功能：返回该测试地形的支撑面和障碍棱柱；具体几何由所在测试类定义。
         std::vector<TerrainPrism> getPrisms(const Eigen::Vector2d &, const Eigen::Vector2d &) const override
         {
             return {{{-2, -2}, {2, 2}, .10}, {{.4, -.1}, {.5, .1}, .10}};
@@ -256,11 +278,14 @@ int main(int argc, char **argv)
     }
     // Approach may touch its support, but a neighboring same-height prism
     // still consumes full clearance and tracking margin, in either row order.
+    // 类型职责：构造落地支撑及可选同高度相邻障碍，并可反转棱柱顺序以检查约束合并不依赖行序。
     class Landing final : public TerrainInterface
     {
     public:
         bool neighbor = false, reverse = false;
+        // 函数功能：返回 Landing 测试中的固定 10 cm 支撑面高度。
         double getHeight(double, double) const override { return .1; }
+        // 函数功能：返回该测试地形的支撑面和障碍棱柱；具体几何由所在测试类定义。
         std::vector<TerrainPrism> getPrisms(const Eigen::Vector2d &, const Eigen::Vector2d &) const override
         {
             std::vector<TerrainPrism> p{{{-.01, -.1}, {.01, .1}, .1}};
@@ -276,6 +301,7 @@ int main(int argc, char **argv)
     require(support.valid, "raised target noncontact corridor");
     buildLandingCorridor(support, landing, descent, geometry, 0, 1, .001);
     require(!support.approachCells.empty(), "raised target approach unavailable");
+    // 函数功能：提取接近落地区间中向下法向平面对应的最大 Z 下界，核对支撑防穿透与邻障裕量。
     const auto lower = [](const TerrainSafetyCorridor &c)
     {
         double value = -1e9;
@@ -298,5 +324,9 @@ int main(int argc, char **argv)
     std::ofstream summary(out / "mechanism_summary.json");
     summary << "{\"cases\":" << total << ",\"instantiated\":" << admitted << ",\"collision_repairs\":" << repairs << ",\"robot_execution\":false}\n";
     std::cout << "cases=" << total << " instantiated=" << admitted << " collision_repairs=" << repairs << '\n';
+    if (repairs == 0) {
+        std::cerr << "No initially colliding swing reached certified activation\n";
+        return 1;
+    }
     return 0;
 }

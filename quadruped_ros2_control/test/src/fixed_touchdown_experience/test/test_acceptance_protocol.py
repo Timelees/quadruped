@@ -1,3 +1,5 @@
+# 文件功能：验收协议回归测试：场景副本、速度换算、显露几何、时钟和失败诊断。
+# 输入输出：使用受控样例或既有记录核对协议；这些测试不启动 Gazebo，也不提供新的整机成功率。
 import importlib.util
 import json
 from pathlib import Path
@@ -17,7 +19,9 @@ audit = importlib.util.module_from_spec(audit_spec)
 audit_spec.loader.exec_module(audit)
 
 
+# 类职责：组织不启动仿真的验收协议与审计函数单元测试。
 class ProtocolTest(unittest.TestCase):
+    # 函数功能：验证场景高度和速度换算、实时因子及测试范围，确认源世界未修改。
     def test_scene_height_speed_and_test_scope(self):
         world = WS/'src/quadruped_ros2_control/libraries/gz_quadruped_playground/worlds/stair10cm.sdf'
         reference = WS/'src/quadruped_ros2_control/descriptions/cyberdog_description/config/ocs2/reference.info'
@@ -43,6 +47,7 @@ class ProtocolTest(unittest.TestCase):
             self.assertLess(manifest['target_x'], -3.3)
             self.assertIn('no simulation result', json.loads((destination.parent/'protocol.json').read_text())['status'])
 
+    # 函数功能：验证隔离显露时仅保留目标障碍，且几何位置和顶面高度正确。
     def test_isolated_reveal_preserves_selected_obstacle_geometry(self):
         world = WS/'src/quadruped_ros2_control/libraries/gz_quadruped_playground/worlds/stair10cm.sdf'
         reference = WS/'src/quadruped_ros2_control/descriptions/cyberdog_description/config/ocs2/reference.info'
@@ -56,6 +61,7 @@ class ProtocolTest(unittest.TestCase):
             self.assertEqual(manifest['obstacles'][0]['pose'][:2], [-2.4, 0.])
             self.assertTrue(manifest['isolated_reveal'])
 
+    # 函数功能：使用已知分段恒加速度轨迹验证非均匀保持区间的平均加速度误差诊断。
     def test_pose_acceleration_with_nonuniform_holds(self):
         control_times = np.array([0., .004, .009, .014, .018, .023])
         acceleration = np.array([2., -1., 4., 0., -3., 0.])
@@ -68,6 +74,7 @@ class ProtocolTest(unittest.TestCase):
         rows = [dict(mode='0', valid='1', sensor_LF='0', LF_command_accel_x=str(a),
                      LF_command_accel_y='0', LF_command_accel_z='0') for a in acceleration]
 
+        # 函数功能：用当前受控测试数据调用平均加速度诊断，供注入误差前后重复比较。
         def check():
             return audit.pose_acceleration_check(rows, control_times, control_times[pose_rows], feet[pose_rows],
                                                  list(control_times), ('LF',), .5, .006)
@@ -81,6 +88,7 @@ class ProtocolTest(unittest.TestCase):
         self.assertAlmostEqual(result['max_mps2'], .6)
         self.assertEqual(result['above_budget'], 1)
 
+    # 函数功能：验证单行各自可行但组合冲突时，完整 LP 能识别工作集以外的约束冲突。
     def test_qp_replay_detects_conflict_across_individually_possible_rows(self):
         with tempfile.TemporaryDirectory() as folder:
             snapshot = Path(folder)/'rejected.csv'
@@ -90,6 +98,7 @@ class ProtocolTest(unittest.TestCase):
         self.assertEqual(result['working_set_feasibility']['status'], 0)
         self.assertEqual(result['full_feasibility']['status'], 2)
 
+    # 函数功能：验证正常和被并发日志打断的完整提交记录可解析，不完整记录不能通过。
     def test_map_commit_timestamp_requires_complete_record(self):
         prefix = '[ruby gz sim-4] Swing reveal map committed controller_time='
         self.assertEqual(audit.reveal_map_commit_time(prefix+'27.595 map_stamp_ns=27688000000'), 27.595)
@@ -97,6 +106,7 @@ class ProtocolTest(unittest.TestCase):
         self.assertEqual(audit.reveal_map_commit_time(interrupted), 27.595)
         self.assertIsNone(audit.reveal_map_commit_time(prefix+'[INFO] Controller event'))
 
+    # 函数功能：验证预测力矩与下一控制周期施加力矩配对，并排除跨接触模式切换的样本。
     def test_torque_audit_pairs_next_tick_without_crossing_contact_switch(self):
         rows = []
         for index, mode in enumerate((6, 6, 9, 9)):

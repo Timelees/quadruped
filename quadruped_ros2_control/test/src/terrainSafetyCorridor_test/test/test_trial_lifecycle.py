@@ -17,6 +17,28 @@ from run_trial import stop_trial, trial_processes
 
 
 class TrialLifecycleTests(unittest.TestCase):
+    def test_manifest_hashes_selected_controller_overlay(self):
+        with tempfile.TemporaryDirectory() as directory:
+            prefix = Path(directory)/'controller_overlay'
+            library = prefix/'lib/ocs2_quadruped_controller/libocs2_quadruped_controller.so'
+            library.parent.mkdir(parents=True)
+            library.write_bytes(b'isolated baseline controller')
+            world = Path(directory)/'world.sdf'
+            world.write_text('<sdf version="1.7"><world name="stair10cm"/></sdf>')
+            output = Path(directory)/'trial.json'
+            with patch.object(sys, 'argv', ['run_trial.py', '--scenario', 'trot',
+                                           '--world', str(world), '--output', str(output)]), \
+                    patch.object(run_trial, 'available_memory_bytes', return_value=2**32), \
+                    patch('ament_index_python.packages.get_package_prefix', return_value=str(prefix)), \
+                    patch.object(run_trial.subprocess, 'Popen', side_effect=RuntimeError('launch reached')):
+                with self.assertRaisesRegex(RuntimeError, 'launch reached'):
+                    run_trial.main()
+            manifest = json.loads(output.with_suffix('.manifest.json').read_text())
+            self.assertEqual(manifest[str(library)], hashlib.sha256(library.read_bytes()).hexdigest())
+            self.assertEqual(manifest['trial.controller']['library'], str(library))
+            self.assertNotIn('install/ocs2_quadruped_controller/lib/ocs2_quadruped_controller/'
+                             'libocs2_quadruped_controller.so', manifest)
+
     def test_multi_obstacle_world_reaches_launch_without_legacy_obstacle(self):
         with tempfile.TemporaryDirectory() as directory:
             world = Path(directory)/'multi.sdf'

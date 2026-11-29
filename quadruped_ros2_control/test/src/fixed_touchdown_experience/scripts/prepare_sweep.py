@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# 文件功能：从源世界生成扩展扫描的八高度场景副本及旧版先导路线，并记录各障碍的真实顶面高度。
+# 输入输出：输入 --world 与 --output；输出 pilot.sdf、scene.json 等准备结果，不修改源世界。
 """Freeze the eight-height scene without changing the user's source SDF."""
 import argparse
 import hashlib
@@ -7,6 +9,7 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 
 
+# 函数功能：解析源世界中的八档障碍，校正副本底面高度，保存 eight_heights.sdf、pilot.sdf 和 scene.json。
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--world',type=Path,required=True)

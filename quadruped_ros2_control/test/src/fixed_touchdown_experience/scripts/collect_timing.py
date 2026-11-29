@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# 批量实验优先使用 run_suite.py：数据/图片按同名目录保存，完成后只保留绘图依赖。
+# 文件功能：串行采集不同独立障碍高度的触地力上升沿，保留失败运行和采集顺序。
+# 输入输出：通过 --data 指定目录；按每高度目标数量续采，输出 h*_repeat_* 原始记录和 collection_progress.json。
 """Collect actual crossing-foot force onsets, preserving failures and run order.
 
 Start only after the controller build has finished and the workspace is sourced.
@@ -15,6 +18,7 @@ import sys
 from plot_figures import collect_touchdown
 
 
+# 函数功能：按 10/12/14 cm 高度顺序复用已有记录并串行续采，直到触地配额达到目标或运行预算用尽。
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--data',type=Path,required=True)

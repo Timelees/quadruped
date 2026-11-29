@@ -38,6 +38,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <ocs2_oc/trajectory_adjustment/TrajectorySpreadingHelperFunctions.h>
 
 #include <boost/filesystem.hpp>
+#include <cstdlib>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
@@ -45,6 +46,13 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 namespace ocs2 {
     namespace {
+        // Failure-only diagnostic; normal solves do not open or write a file.
+        template <typename Derived>
+        void writeQpMatrix(std::ostream& out, const std::string& name, const Eigen::MatrixBase<Derived>& value) {
+            out << name << ' ' << value.rows() << ' ' << value.cols() << '\n';
+            if (value.size()) out << value << '\n';
+        }
+
         sqp::Settings rectifySettings(const OptimalControlProblem &ocp, sqp::Settings &&settings) {
             // True does not make sense if there are no constraints.
             if (ocp.equalityConstraintPtr->empty()) {
@@ -240,7 +248,20 @@ namespace ocs2 {
             // Solve QP
             solveQpTimer_.startTimer();
             const vector_t delta_x0 = initState - x[0];
-            const auto deltaSolution = getOCPSolution(delta_x0);
+            OcpSubproblemSolution deltaSolution;
+            try {
+                deltaSolution = getOCPSolution(delta_x0);
+            } catch (...) {
+                if (const char* path = std::getenv("OCS2_FAILED_QP_EXPORT")) {
+                    std::ofstream out(path, std::ios::app);
+                    out << std::setprecision(17) << "context " << initTime << ' ' << iter << '\n';
+                    for (size_t k = 0; k < x.size(); ++k) {
+                        writeQpMatrix(out, "x_" + std::to_string(k), x[k]);
+                        if (k < u.size()) writeQpMatrix(out, "u_" + std::to_string(k), u[k]);
+                    }
+                }
+                throw;
+            }
             extractValueFunction(timeDiscretization, x);
             solveQpTimer_.endTimer();
 
@@ -345,6 +366,31 @@ namespace ocs2 {
             hpipmInterface_.resize(extractSizesFromProblem(dynamics_, cost_, &constraints));
             status = hpipmInterface_.solve(delta_x0, dynamics_, cost_, &constraints,
                 deltaXSol, deltaUSol, settings_.printSolverStatus, numEqualities);
+            if (status != hpipm_status::SUCCESS) {
+                if (const char* path = std::getenv("OCS2_FAILED_QP_EXPORT")) {
+                    std::ofstream out(path);
+                    out << std::setprecision(17) << "qp " << static_cast<int>(status) << ' ' << nodes << '\n';
+                    writeQpMatrix(out, "dx0", delta_x0);
+                    for (size_t k = 0; k < nodes; ++k) {
+                        const auto suffix = "_" + std::to_string(k);
+                        out << "rows " << k << ' ' << numEqualities[k] << ' '
+                            << stateIneqConstraints_[k].f.size() << '\n';
+                        writeQpMatrix(out, "g" + suffix, constraints[k].f);
+                        writeQpMatrix(out, "C" + suffix, constraints[k].dfdx);
+                        writeQpMatrix(out, "D" + suffix, constraints[k].dfdu);
+                        writeQpMatrix(out, "Q" + suffix, cost_[k].dfdxx);
+                        writeQpMatrix(out, "R" + suffix, cost_[k].dfduu);
+                        writeQpMatrix(out, "P" + suffix, cost_[k].dfdux);
+                        writeQpMatrix(out, "q" + suffix, cost_[k].dfdx);
+                        writeQpMatrix(out, "r" + suffix, cost_[k].dfdu);
+                        if (k < dynamics_.size()) {
+                            writeQpMatrix(out, "b" + suffix, dynamics_[k].f);
+                            writeQpMatrix(out, "A" + suffix, dynamics_[k].dfdx);
+                            writeQpMatrix(out, "B" + suffix, dynamics_[k].dfdu);
+                        }
+                    }
+                }
+            }
         } else if (hasStateInputConstraints && !settings_.projectStateInputEqualityConstraints) {
             hpipmInterface_.resize(extractSizesFromProblem(dynamics_, cost_, &stateInputEqConstraints_));
             status =

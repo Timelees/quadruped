@@ -4,6 +4,7 @@ import sys
 import tempfile
 import unittest
 import numpy as np
+import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from plot_corridor_sections import section_polygon, plot_scene
@@ -63,7 +64,8 @@ class SectionTests(unittest.TestCase):
                     self.assertAlmostEqual(previous, curve['ref_x'][0])
                 previous = curve['ref_x'][-1]
                 if scene == 'bar':
-                    self.assertAlmostEqual(terrain['z'].max(), .10, places=7)
+                    fixture = yaml.safe_load((data / 'bar_config.yaml').read_text())
+                    self.assertAlmostEqual(terrain['z'].max(), max(box[4] for box in fixture['obstacles']), places=7)
 
     def test_legacy_data_cannot_be_presented_as_new_evidence(self):
         data = Path(__file__).resolve().parents[1] / 'data/final'

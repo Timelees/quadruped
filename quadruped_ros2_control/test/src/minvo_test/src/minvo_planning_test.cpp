@@ -211,6 +211,9 @@ void checkOptimizer() {
     SwingTrajectoryQpConfig config;
     config.numCurveSamples = 30;
     config.groundClearance = .005;
+    // A 0.5 m rest-to-rest transfer in 0.4 s exceeds the default 2 m/s
+    // bound. Use the production speed limit for this feasible-case fixture.
+    config.maxVelocity = 3.0;
     for (auto mode : {SwingGeometryMode::Bezier, SwingGeometryMode::Minvo}) {
         config.geometryMode = mode;
         SwingTrajectoryQpOptimizer optimizer(config, terrain);

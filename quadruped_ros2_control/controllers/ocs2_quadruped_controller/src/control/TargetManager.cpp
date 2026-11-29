@@ -173,13 +173,24 @@ namespace ocs2::legged_robot
         // following with terrain-aware planning.
         // ===================================================================
         const vector_t currentPose = observation.state.segment<6>(6);
-        const Eigen::Matrix<scalar_t, 3, 1> zyx(currentPose(3), 0.0, 0.0);
+        const scalar_t dt = observation.time - previous_command_time_;
+        const bool resetCommand=previous_command_time_ < 0 || dt < 0 || dt > 0.5;
+        if (!had_translation_command_ && cmdGoal.head<2>().norm()>1e-6 &&
+            std::abs(cmdGoal(3))<=kYawRateDeadzone && std::abs(filtered_command_[3])<=1e-6) {
+            yaw_hold_value_=currentPose(3);
+        }
+        // Straight motion and yaw restoration must use the same world heading.
+        // Rotating the command with measured yaw feeds a heading disturbance
+        // back into the path origin and footholds on every planning update.
+        const bool holdHeading=!resetCommand && yaw_hold_initialized_ && !had_yaw_rate_command_ &&
+            std::abs(cmdGoal(3))<=kYawRateDeadzone && std::abs(filtered_command_[3])<=1e-6;
+        const Eigen::Matrix<scalar_t, 3, 1> zyx(holdHeading ? yaw_hold_value_:currentPose(3), 0.0, 0.0);
         vector_t cmd_vel_rot = getRotationMatrixFromZyxEulerAngles(zyx) * cmdGoal.head(3);
 
         Eigen::Vector4d requested;
         requested << cmd_vel_rot, cmdGoal(3);
-        const scalar_t dt = observation.time - previous_command_time_;
-        if (previous_command_time_ < 0 || dt < 0 || dt > 0.5) {
+        const Eigen::Vector2d previousVelocity=filtered_command_.head<2>();
+        if (resetCommand) {
             filtered_command_.setZero();
             yaw_hold_initialized_ = false;
             had_yaw_rate_command_ = false;
@@ -206,6 +217,19 @@ namespace ocs2::legged_robot
 
         const bool translating = requested.head<2>().norm() > 1e-6 ||
                                  filtered_command_.head<2>().norm() > 1e-6;
+        if (translating) {
+            if (resetCommand || !had_translation_command_ || turning) {
+                translation_origin_=currentPose.head<2>();
+            } else {
+                translation_origin_+=.5*dt*(previousVelocity+filtered_command_.head<2>());
+                const Eigen::Vector2d direction=requested.head<2>().norm()>1e-6 ?
+                    requested.head<2>().normalized().eval():filtered_command_.head<2>().normalized().eval();
+                // Leave progress along the commanded direction free, while
+                // retaining the integrated path across it. Measured side drift
+                // must not redefine the line at every MPC update.
+                translation_origin_+=direction*direction.dot(currentPose.head<2>()-translation_origin_);
+            }
+        }
         // Stand-up initializes the estimator's world translation after the
         // command manager is created. Never latch the pre-initialization pose.
         // Measured all-foot contact can occur briefly in trot. It must not
@@ -215,9 +239,9 @@ namespace ocs2::legged_robot
             std::all_of(modeSchedule.modeSequence.begin(), modeSchedule.modeSequence.end(),
                 [](size_t mode) { return mode == STANCE; });
         const bool initializingStance = (ctrl_component_.control_inputs_.command == 2 || plannedStand) && !translating;
-        if (translating || initializingStance || !position_hold_initialized_ || had_translation_command_) {
+        if (translating || initializingStance || !position_hold_initialized_) {
             for (int axis = 0; axis < 2; ++axis)
-                position_hold_value_[axis] = currentPose(axis) + sampleCommandRamp(
+                position_hold_value_[axis] = (translating ? translation_origin_[axis]:currentPose(axis)) + sampleCommandRamp(
                     filtered_command_[axis], requested[axis], linear_acceleration_, time_to_target_).displacement;
             position_hold_initialized_ = true;
         }
@@ -248,7 +272,7 @@ namespace ocs2::legged_robot
                 const auto sample = sampleCommandRamp(filtered_command_[axis], requested[axis], linear_acceleration_, t);
                 state(axis) = sample.velocity;
                 if (axis < 2) {
-                    state(6 + axis) = translating ? currentPose(axis) + sample.displacement : position_hold_value_[axis];
+                    state(6 + axis) = translating ? translation_origin_[axis] + sample.displacement : position_hold_value_[axis];
                 }
             }
             state(9) = turning ? currentPose(3) +

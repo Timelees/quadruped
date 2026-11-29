@@ -8,10 +8,15 @@
 #include <limits>
 #include <qpOASES.hpp>
 
+// 阅读主线：参考曲线拟合 → 目标函数 → 地形/走廊/导数约束 → Z 控制点 QP → 整腿检查 → 输出复核。
+// 当前优化器固定参考轨迹的 X/Y，仅优化中间 Z 控制点；不会搜索新的横向绕障路线。
+// 内部曲线参数为 s∈[0,1]，对外输出节点恢复为物理时间 t∈[start,end]。
 namespace {
 constexpr double kConstraintViolationTolerance = 1e-9;
+// 五次平滑阶跃：两端的一、二阶导数均为零，用于接触附近平滑释放净空裕量。
 double swingProgress(double s) { return s * s * s * (10.0 + s * (-15.0 + 6.0 * s)); }
 // Three control points at each end fix position, velocity and acceleration.
+// 拟合只调整第 3 到 n-4 个控制点；两端各三个控制点已给定，用于保持位置/速度/加速度边界。
 Eigen::VectorXd fitReferenceControlPointsToCurve(const Eigen::MatrixXd &basisMat,
                                                  const Eigen::VectorXd &referenceCurveZ,
                                                  Eigen::VectorXd boundaryControlZ) {
@@ -40,6 +45,8 @@ double binomial(int n, int k) {
     return value;
 }
 // Bernstein derivative rows constrain the total curve in physical time.
+// 对每段 Bernstein 控制点逐阶差分，并除以物理段时长，得到速度、加速度、jerk 的充分上界。
+// 每个上界拆成正负两行，统一写成 A*z >= lower；约束的是完整轨迹，不只是修正量。
 void appendDerivativeRows(const BSpline& curve, double duration,
                           const Eigen::Vector3d& limits,
                           std::vector<Eigen::RowVectorXd>& rows, std::vector<double>& bounds) {
@@ -64,6 +71,7 @@ void appendDerivativeRows(const BSpline& curve, double duration,
 }
 // C2 contact-compatible envelope: maximum*smoothstep(2*min(s,1-s)).
 // Each half is quintic; split at 0.5 before changing basis.
+// 将接触净空包络转换为分段五次 Bezier 控制点，供连续凸包约束使用，避免仅采样检查净空。
 Eigen::VectorXd clearanceBezier(double a, double b, double maximum) {
     Eigen::VectorXd power = Eigen::VectorXd::Zero(6), bezier = power;
     const double origin = a >= 0.5 ? 2 * (1 - a) : 2 * a;
@@ -92,6 +100,8 @@ namespace ocs2::legged_robot {
 // constant residual to a zero-v/a endpoint makes the neighbouring hull rows
 // infeasible even when the constant endpoint rows are discarded. Other tiles,
 // in particular every taller obstacle, retain the full geometric bound.
+// 计算给定 XY 凸包顶点的参考 Z 下界：同时考虑足球半径、地形、可选小腿包络及跟踪裕量。
+// 注意样条 Z 表示“球心高度减足球半径”；支撑面小残差按接触包络衰减，真正凸起障碍仍是硬约束。
 double SwingTrajectoryQpOptimizer::terrainLowerBound(const Eigen::Vector2d &xy,
                                                      const Eigen::Vector2d &heading,
                                                      double envelope, double contactHeight,
@@ -172,6 +182,7 @@ SwingTrajectoryQpOptimizer::SwingTrajectoryQpOptimizer(SwingTrajectoryQpConfig c
     if (config_.hessianRegularization == 0) {
         throw std::invalid_argument("Positive QP regularization is required.");
     }
+    // 基矩阵在归一化时间上预计算并复用；每次摆动只根据持续时间换算物理导数。
     const int n=config_.numControlPoints;
     BSpline curve(5);
     const auto zero=Eigen::VectorXd::Zero(n).eval();
@@ -206,6 +217,8 @@ bool SwingTrajectoryQpOptimizer::solveQp(const Eigen::MatrixXd &hessian, const E
                                          const Eigen::VectorXd &lowerBounds,
                                          const Eigen::VectorXd &refControlZ, Eigen::VectorXd &solution,
                                          int &iterations) const {
+    // 决策变量为 delta_z[3:n-3]，最终 z=z_ref+delta_z；端点六个修正量固定为零。
+    // 因而固定边界上的违约无法靠中间控制点修复，必须直接判失败。
     const int nV = static_cast<int>(refControlZ.size()) - 6;
     const int nC = static_cast<int>(lowerBounds.size());
     const int nQpVariables = nV;
@@ -214,6 +227,7 @@ bool SwingTrajectoryQpOptimizer::solveQp(const Eigen::MatrixXd &hessian, const E
     // gradient with jerk costs.
     using QpMatrix = Eigen::Matrix<qpOASES::real_t, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
     using QpVector = Eigen::Matrix<qpOASES::real_t, Eigen::Dynamic, 1>;
+    // 统一缩放目标函数改善条件数，不改变各代价项的相对权重。
     const double objectiveScale = hessian.block(3, 3, nV, nV).diagonal().maxCoeff();
     QpMatrix H = QpMatrix::Zero(nQpVariables, nQpVariables);
     H.topLeftCorner(nV, nV) = (hessian.block(3, 3, nV, nV) / objectiveScale).cast<qpOASES::real_t>();
@@ -229,12 +243,13 @@ bool SwingTrajectoryQpOptimizer::solveQp(const Eigen::MatrixXd &hessian, const E
     }
     // Maximum allowed primal correction norm to prevent divergence.
     // If the QP solution exceeds this, we fall back to the reference.
-    // 1.5 meters accommodates 8cm+ obstacle corrections (typical <0.15m).
+    // 下方实际阈值为 1.0 m 的修正向量二范数；它是数值发散保护，不是允许脚部移动 1 m。
     constexpr double kMaxPrimalNorm = 1.0;
     // Build the QP constraint matrix from the free-variable columns only.
     // A small free-variable coefficient is still a real collision constraint.
     // Normalize these rows below instead of discarding them.
     constexpr double kMinFreeVariableNorm = 1e-12;
+    // 先筛出能被自由变量改变的约束行；其余常量行也逐行检查，不能通过删除它们掩盖不可行。
     std::vector<int> activeRows;
     activeRows.reserve(nC);
     int infeasibleFixedRows = 0;
@@ -279,6 +294,8 @@ bool SwingTrajectoryQpOptimizer::solveQp(const Eigen::MatrixXd &hessian, const E
     // Constraint generation: solve a subset, then check EVERY active row.
     // A subset optimum feasible for all active rows is also optimal for the
     // full convex QP. Constant rows were checked against the reference above.
+    // 约束生成法：先解小规模子问题，再查全部硬约束，将最严重的违约行加入下一轮。
+    // 只有完整约束集均满足，才接受解；工作集预算耗尽或反复违约均返回失败。
     QpVector primal = QpVector::Zero(nQpVariables);
     std::vector<int> workingRows;
     int budget = config_.qpMaxWorkingSetRecalculations;
@@ -362,6 +379,7 @@ void SwingTrajectoryQpOptimizer::sampleReferenceTrajectoryToControlPoints(
     controlPoints.clear();
     controlPoints.reserve(config_.numControlPoints);
 
+    // 先把不同控制点数的输入样条拟合到固定 QP 样条空间，Z 两端继承原参考的物理导数。
     const int n = config_.numControlPoints;
     BSpline referenceFitSpline(config_.splineOrder);
     referenceFitSpline.setControlPoints(Eigen::VectorXd::Zero(n), Eigen::VectorXd::Zero(n),
@@ -399,6 +417,7 @@ void SwingTrajectoryQpOptimizer::sampleReferenceTrajectoryToControlPoints(
     const Eigen::VectorXd fittedControlZ =
         fitReferenceControlPointsToCurve(fitBasis, referenceCurveZ, boundaryControlZ);
     // Legacy callers supply a height-only spline and separate XY endpoints.
+    // 若调用方已有完整 XYZ 参考，保留其抬升/前移时序；仅高度样条的旧入口才补 smoothstep XY。
     const bool hasHorizontalReference =
         (refSpline.getPosition(swingStartTime)-liftOffPos3d).head<2>().norm()<1e-6 &&
         (refSpline.getPosition(swingFinalTime)-touchDownPos3d).head<2>().norm()<1e-6;
@@ -442,6 +461,7 @@ SwingTrajectoryQpOptimizer::OptimizedTrajectory SwingTrajectoryQpOptimizer::opti
         !touchDown.allFinite()) {
         throw std::invalid_argument("Finite endpoints and positive swing duration are required.");
     }
+    // 阶段 1：拟合参考并生成归一化样条。失败分支返回默认 solved=false，调用方负责选择延续轨迹。
     OptimizedTrajectory result;
     result.startTime = start;
     result.endTime = end;
@@ -466,6 +486,8 @@ SwingTrajectoryQpOptimizer::OptimizedTrajectory SwingTrajectoryQpOptimizer::opti
     const Eigen::VectorXd phases = Eigen::VectorXd::LinSpaced(config_.numCurveSamples, 0, 1);
     const Eigen::MatrixXd& B = constraintBasis_;
     bool completeCoverage = true;
+    // 阶段 2：构造二次代价。第 k 阶物理导数为归一化导数 / duration^k，平方代价缩放 duration^(2k)。
+    // tracking 惩罚对参考的修正，jerk 惩罚修正后的总轨迹；后者会产生非零线性项。
     Eigen::MatrixXd gram[4];
     for (int order=0;order<=3;++order)
         gram[order]=derivativeGram_[order]/std::pow(duration,2*order);
@@ -492,6 +514,8 @@ SwingTrajectoryQpOptimizer::OptimizedTrajectory SwingTrajectoryQpOptimizer::opti
     heading = heading.norm() > 1e-9 ? heading.normalized() : Eigen::Vector2d::Zero();
     // Build immutable 3D cells in sphere-centre coordinates. Retain all planes;
     // project onto Z only after substituting the fixed reference XY controls.
+    // 阶段 3：三维走廊为 A*[x;y;z]<=b；代入固定 x/y 后得到仅含 z 的线性行。
+    // 原始三维矩阵保留到末尾复核，防止消元时遗漏固定端点的平面约束。
     CorridorLinearConstraints corridorRows;
     if (config_.safetyCorridorEnabled) {
         result.corridor = buildTerrainSafetyCorridor(*terrainInterface_, curve, config_.corridorConfig,
@@ -522,6 +546,7 @@ SwingTrajectoryQpOptimizer::OptimizedTrajectory SwingTrajectoryQpOptimizer::opti
         }
     }
     try {
+        // 离散模式仅约束采样点；Bezier/MINVO 模式约束细分段的六个凸包顶点，覆盖连续区间。
         if (config_.geometryMode == SwingGeometryMode::Discrete) {
             for (int i = 0; i < phases.size(); ++i) {
                 const auto point = curve.getPosition(phases[i]);
@@ -601,6 +626,7 @@ SwingTrajectoryQpOptimizer::OptimizedTrajectory SwingTrajectoryQpOptimizer::opti
                 }
             }
         }
+        // 地形几何行之后，追加完整曲线的速度/加速度/jerk 硬边界。
         appendDerivativeRows(curve, duration,
             Eigen::Vector3d(config_.maxVelocity, config_.maxAcceleration, config_.maxJerk), rows, bounds);
         if (workspace && !legClearance) {
@@ -636,6 +662,7 @@ SwingTrajectoryQpOptimizer::OptimizedTrajectory SwingTrajectoryQpOptimizer::opti
         }
         return result;
     }
+    // 保留参考中点高度下界，防止只追求平滑而把摆动高度压低。随后追加落足位置和垂直速度窗口。
     const Eigen::VectorXd middle=Eigen::VectorXd::Constant(1,.5);
     rows.push_back(curve.generateSplineBasis(middle).row(0));
     bounds.push_back(reference.getPosition(.5*(start+end)).z());
@@ -661,6 +688,7 @@ SwingTrajectoryQpOptimizer::OptimizedTrajectory SwingTrajectoryQpOptimizer::opti
     }
     result.constraintRows = rows.size();
     Eigen::VectorXd solution;
+    // 阶段 4：以 delta_z 为变量求解；2*objective 对应 qpOASES 的 1/2*x^T*H*x 约定。
     if (!solveQp(2 * objective, gradient, A, lower, z, solution, result.workingSetIterations)) {
         return result;
     }
@@ -672,6 +700,8 @@ SwingTrajectoryQpOptimizer::OptimizedTrajectory SwingTrajectoryQpOptimizer::opti
     // Sequentially impose actual calf clearance in the same trajectory QP.
     // guardrail: local linearization plus 41-point nonlinear verification is
     // not a continuous whole-leg collision certificate.
+    // 阶段 5：检查真实 IK/小腿胶囊净空，发现违规样本后加局部线性切平面，最多再修正两轮。
+    // 这是有界次数的采样非线性检查，不等价于整条小腿的连续碰撞证明。
     for (int attempt=0; ; ++attempt) {
         curve.setControlPoints(x,y,solution);
         physicalCurve=curve;
@@ -698,6 +728,7 @@ SwingTrajectoryQpOptimizer::OptimizedTrajectory SwingTrajectoryQpOptimizer::opti
         // Keep the first foot-feasible smooth curve before nonlinear calf
         // refinement. Discarding it on IK/calf failure used to restore a seed
         // that could intersect the same obstacle already constrained by the QP.
+        // 保存满足足端约束的候选，供整腿检查失败时降级延续；它本身不带小腿安全证书。
         if (reachable && !result.footFeasibleFallback) {
             const auto derivatives=swingDerivativeBounds(physicalCurve);
             Eigen::VectorXd q(3*n);q<<x,y,solution;
@@ -773,6 +804,8 @@ SwingTrajectoryQpOptimizer::OptimizedTrajectory SwingTrajectoryQpOptimizer::opti
             return result;
         }
     }
+    // 阶段 6：在原三维走廊、物理导数和独立碰撞检测器上复核最终输出。
+    // solved、corridorCertified、certificate.status 是不同含义，不能只看 QP 返回码判断全部安全。
     result.constraintRows=A.rows();
     result.correctionCost=(solution-z).dot(objective*(solution-z));
     if (config_.safetyCorridorEnabled) {
@@ -805,6 +838,8 @@ SwingTrajectoryQpOptimizer::OptimizedTrajectory SwingTrajectoryQpOptimizer::opti
         // enforce terrain clearance, and the certifier's contact-endpoint
         // limitation means it cannot fully prove segments that start/end on
         // the ground surface.
+        // 此完整摆动优化入口仅在明确发现碰撞时拒绝；Unknown 不会在此单独否决。
+        // 在线重规划的调用方更严格：完整剩余曲线必须得到 ProvenSafe 才能替换。
         if (result.certificate.status == CollisionStatus::CollisionDetected) {
             if (config_.verbose) {
                 std::cerr << "Swing QP output certification failed: status="
@@ -816,6 +851,7 @@ SwingTrajectoryQpOptimizer::OptimizedTrajectory SwingTrajectoryQpOptimizer::opti
             return result;
         }
     }
+    // 输出前将 [0,1] 节点映射回真实摆动时间，调用方随后可直接按控制器时钟查询 p/v/a。
     curve.setKnots(curve.generateKnots(n, start, end));
     result.bspline = std::make_shared<BSpline>(std::move(curve));
     result.solved = true;

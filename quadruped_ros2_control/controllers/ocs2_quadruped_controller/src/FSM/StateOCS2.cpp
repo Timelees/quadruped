@@ -22,6 +22,8 @@
 namespace ocs2::legged_robot
 {
     // The admission hook runs under MRT's buffer mutex, before the policy swap.
+    // 摆动更新真正生效的入口：MRT 换入新策略前，按当前控制时刻复核更新包。
+    // 规划侧 admit 成功不意味着自动激活；此处可因候选过期、实测状态、地图或联合 WBC 不可行拒绝整包。
     class StateOCS2::SwingPolicyObserver final : public MrtObserver
     {
     public:
@@ -74,6 +76,7 @@ namespace ocs2::legged_robot
                     }
                     // Re-instantiate at the timestamp of this control tick, using
                     // the last valid allocated input, never old-reference acceleration.
+                    // 读取有时间戳的实际执行反馈，用当前 p/v 和已分配加速度重新实例化候选；不沿用过时预测边界。
                     const auto feedback=planner_->footFeedback();
                     SwingReplanDecision instance;
                     if (feedback && now>=feedback->time && now-feedback->time<=0.03 &&
@@ -108,6 +111,7 @@ namespace ocs2::legged_robot
                 }
             }
             if (checked) checked_=std::move(checked);
+            // 用独立 WBC 预演器复核更新后的联合约束，复制执行历史但不污染真实 WBC 状态；失败则不切换策略。
             if (owner_.safety_filter_ && std::any_of(changed.begin(), changed.end(), [](bool value) { return value; })) {
                 auto& preview = *owner_.admission_wbc_;
                 preview.copyControlHistoryFrom(*owner_.wbc_);

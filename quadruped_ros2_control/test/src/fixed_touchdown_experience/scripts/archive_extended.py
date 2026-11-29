@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# 文件功能：归档扩展实验的源码、配置、二进制及数据哈希，记录实验溯源信息。
+# 输入输出：输入 --data 与 --figure；输出数据目录下 provenance/ 的源文件副本、manifest.json 和 tracked_changes.patch。
 """Archive code/config provenance and hash raw data and figure artifacts."""
 import argparse
 import hashlib
@@ -11,7 +13,9 @@ import subprocess
 import sys
 
 
+# 函数功能：计算给定文件内容的 SHA256，供原始数据及版本核对使用。
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+# 函数功能：收集本轮源码、配置及二进制，复制溯源文件并记录哈希、主机环境和 Git 差异。
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--data',type=Path,required=True);p.add_argument('--figure',type=Path,required=True);a=p.parse_args()
     ws=next(v for v in Path(__file__).resolve().parents if (v/'src/quadruped_ros2_control/controllers').is_dir())

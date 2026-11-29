@@ -5,6 +5,8 @@
 #include <cmath>
 #include <stdexcept>
 
+// 数学基础：不改变曲线几何，将五次 B 样条精确表示成分段 Bezier，再按需换为 MINVO 凸包。
+// 上层只要约束每段全部凸包顶点，就能对该段连续曲线施加线性半空间约束。
 namespace ocs2::legged_robot {
 // Degree-5 MINVO coefficient matrix from MIT ACL's MINVO repository (BSD-3-Clause).
 // Rows follow getA_MV.m's degree-5 order [3, 4, 2, 5, 1, 6], for s in [-1, 1].
@@ -43,6 +45,7 @@ const Eigen::Matrix<double, 6, 6> &minvoBasisMatrix() {
     return matrix;
 }
 
+// de Casteljau 在指定时刻细分映射矩阵；左右子段仍映射原样条控制点，几何轨迹完全不变。
 std::pair<PolynomialSegment, PolynomialSegment> PolynomialSegment::split(double time) const {
     const double ratio = (time - start) / (end - start);
     const int degree = bezierMap.rows() - 1;
@@ -58,6 +61,7 @@ std::pair<PolynomialSegment, PolynomialSegment> PolynomialSegment::split(double 
     return {{start, mid, left}, {mid, end, right}};
 }
 
+// 精确插入内部节点直到重数等于次数五，将原样条分解为 Bezier 段；没有采样拟合误差。
 std::vector<PolynomialSegment> extractPolynomialSegments(const BSpline &spline) {
     const int degree = spline.getDegree();
     Eigen::VectorXd knots = spline.getKnots();
@@ -110,6 +114,7 @@ std::vector<PolynomialSegment> extractPolynomialSegments(const BSpline &spline) 
     return result;
 }
 
+// 返回“原 B 样条控制点→本段凸包顶点”的矩阵；MINVO 分支只换基，不重新优化曲线。
 Eigen::MatrixXd hullMap(const PolynomialSegment &segment, HullBasis basis) {
     if (basis == HullBasis::Bezier) {
         return segment.bezierMap;
@@ -133,6 +138,8 @@ Eigen::MatrixXd hullMap(const PolynomialSegment &segment, HullBasis basis) {
     }();
     return transform * segment.bezierMap;
 }
+// 每段 Bernstein 控制点逐阶差分：dP_i/dt = degree*(P_{i+1}-P_i)/段时长。
+// 导数曲线也位于其控制点凸包中，所以控制点绝对值最大值给出逐轴 v/a/jerk 上界。
 Eigen::Matrix3d swingDerivativeBounds(const BSpline& spline) {
     Eigen::Matrix3d bounds = Eigen::Matrix3d::Zero();
     for (const auto& span : extractPolynomialSegments(spline)) {

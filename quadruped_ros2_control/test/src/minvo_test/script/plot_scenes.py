@@ -4,6 +4,7 @@ Use system Python for the system Matplotlib 3D extension on the development host
 """
 import argparse
 import csv
+import json
 import math
 from pathlib import Path
 
@@ -17,7 +18,7 @@ from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 import numpy as np
 import yaml
 
-COLORS = {'reference': '#ec2634', 'Bezier': '#ef9a23', 'MINVO': '#08a532', 'MINVO_geometry': '#2471cb'}
+COLORS = {'reference': '#ec2634', 'Bezier': '#ef9a23', 'MINVO': '#267699', 'MINVO_geometry': '#08a532'}
 LABELS = {'reference': 'Reference', 'MINVO': 'Optimized trajectory',
           'Bezier': '_nolegend_', 'MINVO_geometry': '_nolegend_'}
 SCENE_NAMES = {'single': 'Single obstacle', 'pillars': 'Continuous pillars', 'stairs': 'Stairs'}
@@ -56,7 +57,7 @@ def curve(ax, data, method, axes=('x', 'z'), label=True):
         return
     style = '--' if method == 'reference' else '-'
     ax.plot(*(column(group, key) for key in axes), color=COLORS[method], linestyle=style,
-            linewidth=1.8, label=LABELS[method] if label else None, zorder=3)
+            linewidth=1.8, label=LABELS[method] if label else None, zorder=7 if method == 'reference' else 6)
     if axes == ('x', 'z'):
         ax.plot(column(group, 'x')[[0, -1]], column(group, 'z')[[0, -1]], 'o',
                 color=COLORS[method], markerfacecolor='white', markersize=4)
@@ -90,11 +91,14 @@ def main():
             visualization = scene_config['visualization']
         cmap = LinearSegmentedColormap.from_list('height_colors',
             np.array(visualization['colors']) / 255.0, N=1024)
+        xmin, xmax = column(trajectories, 'x').min() - .055, column(trajectories, 'x').max() + .055
         xs = np.unique(column(terrain, 'x')); ys = np.unique(column(terrain, 'y'))
+        # Crop the actual 3D polygons: older Matplotlib does not clip 3D faces to xlim.
+        xs = xs[(xs >= xmin) & (xs <= xmax)]
         heights = {(float(r['x']), float(r['y'])): float(r['z']) for r in terrain}
         zz = np.array([[heights[x, y] for x in xs] for y in ys])
         norm = Normalize(*visualization['height_range'])
-        methods = [m for m in ['reference', 'Bezier', 'MINVO_geometry', 'MINVO'] if any(r['method'] == m for r in trajectories)]
+        methods = ['reference', 'MINVO']  # Paper comparison; auxiliary methods remain in CSV/hull panels.
         swings = sorted({int(r['swing']) for r in trajectories})
         fig_a = plt.figure(figsize=(9, 7), constrained_layout=True)
         spatial = fig_a.add_subplot(111, projection='3d', computed_zorder=False)
@@ -141,7 +145,8 @@ def main():
                         wall_colors.append(cmap(norm((z0 + z1) / 2)))
         spatial.add_collection3d(Poly3DCollection(walls, facecolors=wall_colors,
                                                    edgecolors='none', antialiased=False, zorder=1))
-        spatial.set(xlim=(xs[0], xs[-1]), ylim=(ys[0], ys[-1]),
+        xmin, xmax = column(trajectories, 'x').min() - .055, column(trajectories, 'x').max() + .055
+        spatial.set(xlim=(xmin, xmax), ylim=(ys[0], ys[-1]),
                     zlim=(0, max(float(zz.max()), column(trajectories, 'z').max()) * 1.15))
         fig_b, side = plt.subplots(figsize=(9, 5.5), constrained_layout=True)
         nearest_y = ys[np.argmin(np.abs(ys))]
@@ -156,7 +161,11 @@ def main():
         spatial.set_box_aspect((2.2, 1, .85)); spatial.view_init(20, -76)
         spatial.set_proj_type('ortho')
         spatial.legend(loc='upper left', fontsize=8)
-        side.set(xlabel='Forward x (m)', ylabel='Foot height z (m)', title='(b) Side view and collision geometry')
+        side.set(xlim=(xmin, xmax), xlabel='Forward x (m)', ylabel='Foot height z (m)', title='(b) Side view and collision geometry')
+        step = .05 if xmax - xmin < .4 else .1
+        ticks = np.arange(np.ceil(xmin / step), np.floor(xmax / step) + 1) * step
+        spatial.set_xticks(ticks); side.set_xticks(ticks)
+        (args.result / f'{name}_viewport.json').write_text(json.dumps(dict(xlim=[xmin, xmax], xticks=ticks.tolist()), indent=2))
         side.grid(alpha=.2); side.legend(fontsize=8)
         fig_a.colorbar(plt.cm.ScalarMappable(norm=norm, cmap=cmap), ax=spatial,
                        label='Elevation (m)', shrink=.65, pad=.16)

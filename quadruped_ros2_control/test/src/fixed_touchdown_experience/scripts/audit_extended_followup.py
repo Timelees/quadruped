@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# 文件功能：对历史扩展实验进行追加审计，检查密集碰撞、分支耗时和完整输入集合归属。
+# 输入输出：输入历史扩展目录（代码固定要求 6400 条扫描）；只向新的 --output 目录写诊断，不覆盖源数据。
 """Read-only follow-up audit; write separate diagnostics, never revise source data.
 
 Use PYTHONNOUSERSITE=1 /usr/bin/python3 for the installed SciPy runtime.
@@ -17,20 +19,24 @@ from scipy.interpolate import BSpline
 from analyze_extended import lp
 
 
+# 函数功能：读取 CSV 为字段字典列表，保留原始行顺序。
 def records(path):
     with path.open() as stream:
         return list(csv.DictReader(stream))
 
 
+# 函数功能：逐行读取 JSONL 文件并返回解析后的记录。
 def jsonlines(path):
     with path.open() as stream:
         return [json.loads(line) for line in stream]
 
 
+# 函数功能：从节点和控制点恢复五次样条，禁止区间外外推。
 def curve(value):
     return BSpline(value['knots'], value['controls'], 5, extrapolate=False)
 
 
+# 函数功能：计算接触点抬高足半径后的球形足与单个障碍盒的有符号距离；此处不检查地面或腿部。
 def clearance(points, height, dx):
     # Production references describe the foot contact point; corridor construction
     # adds footRadius in z to obtain the spherical foot centre. Only the test bar
@@ -42,6 +48,7 @@ def clearance(points, height, dx):
             + np.minimum(np.max(delta, axis=1), 0) - radius)
 
 
+# 函数功能：统计给定扫描分支的总耗时分位数、最大值和超时阈值计数。
 def quantiles(rows):
     values = np.array([float(row['total_ms']) for row in rows])
     return dict(n=len(rows), p50_ms=float(np.quantile(values, .5)),
@@ -50,6 +57,7 @@ def quantiles(rows):
                 above_5ms=int(sum(values > 5)), above_60ms=int(sum(values > 60)))
 
 
+# 函数功能：读取历史扫描与 WBC 分析结果，追加碰撞、耗时和三维输入归属诊断到新的输出目录。
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory', type=Path)
@@ -95,6 +103,7 @@ def main():
             new_min_clearance_m=float(new_future.min()),
             new_start_clearance_m=float(new_future[0]),
             new_terminal_clearance_m=float(new_future[-1])))
+    # 函数功能：汇总已实例化轨迹的采样碰撞及首次碰撞相对于中段认证区间的位置。
     def collision_summary(rows):
         result = dict(accepted=len(rows))
         for key in ['old_future_collision', 'new_future_collision',

@@ -1,3 +1,5 @@
+// 文件功能：按控制器配置扫描 2—16 cm 障碍与 50—350 ms 剩余时间的离线重规划可行性。
+// 输入输出：参数 TASK_INFO OUTPUT SWING_SECONDS；输出 trials.csv、accepted.jsonl、hulls.jsonl 和 summary.json；不启动整机仿真。
 // Controller-configured corridor and MINVO replay.
 #include <chrono>
 #include <filesystem>
@@ -12,20 +14,25 @@ using namespace ocs2::legged_robot;
 using Clock = std::chrono::steady_clock;
 namespace
 {
+  // 类型职责：提供单条矩形障碍及地面的测试地形实现。
   class Bar final : public TerrainInterface
   {
   public:
     double height = .02, x = 0, y = 0;
+    // 函数功能：返回指定 XY 位于障碍足印内时的顶面高度，否则返回地面零高度。
     double getHeight(double px, double py) const override
     {
       return std::abs(px - x) <= .015 && std::abs(py - y) <= .5 ? height : 0.;
     }
+    // 函数功能：返回地面和完整障碍棱柱，供走廊与碰撞认证查询。
     std::vector<TerrainPrism> getPrisms(const Eigen::Vector2d &, const Eigen::Vector2d &) const override
     {
       return {{{-10, -10}, {10, 10}, 0}, {{x - .015, y - .5}, {x + .015, y + .5}, height}};
     }
   };
+  // 函数功能：返回给定起始时刻至当前的墙钟耗时，单位毫秒。
   double ms(Clock::time_point a) { return std::chrono::duration<double, std::milli>(Clock::now() - a).count(); }
+  // 函数功能：将矩阵按行序列化为指定名称的 JSON 数组字段。
   void matrix(std::ostream &f, const char *name, const Eigen::MatrixXd &m)
   {
     f << ",\"" << name << "\":[";
@@ -38,6 +45,7 @@ namespace
     }
     f << ']';
   }
+  // 函数功能：输出样条节点与控制点字段，供独立重放和碰撞复核。
   void spline(std::ostream &f, const BSpline &s)
   {
     f << "\"knots\":[";
@@ -47,6 +55,7 @@ namespace
     matrix(f, "controls", s.getControlPoints());
   }
 }
+// 函数功能：读取配置并按配对种子遍历高度和剩余时间；记录全部拒绝项、阶段耗时及接受轨迹。
 int main(int argc, char **argv)
 {
   if (argc != 4)

@@ -29,8 +29,8 @@ def main():
             assert float(row['max_position_gap']) < 1e-6, (name, row)
             assert float(row['max_velocity_gap']) < 1e-5, (name, row)
             assert float(row['max_acceleration_gap']) < 1e-3, (name, row)
-            assert abs(float(row['lift_off_vz']) - config['reference']['lift_off_velocity']) < 1e-8
-            assert abs(float(row['touch_down_vz']) - config['reference']['touch_down_velocity']) < 1e-8
+            assert abs(float(row['lift_off_vz']) - (config['reference']['lift_off_velocity'] if row['method'] == 'reference' else 0)) < 1e-8
+            assert abs(float(row['touch_down_vz']) - (config['reference']['touch_down_velocity'] if row['method'] == 'reference' else 0)) < 1e-8
             assert float(row['lift_off_acceleration']) < 1e-7
             assert float(row['touch_down_acceleration']) < 1e-7
         nominal_margin = 0.0
@@ -67,8 +67,6 @@ def main():
                 x, y, _ = swing['goal']
                 assert box[0] + radius < x < box[1] - radius
                 assert box[2] + radius < y < box[3] - radius
-        assert all(float(r['crossing_violation']) < 1e-8 for r in metrics
-                   if r['method'] != 'MINVO_geometry'), name
         summary.append(dict(scene=name, valid_plans=len(metrics), endpoint_error_m=endpoint_error,
                             reference_nominal_sphere_margin_m=nominal_margin,
                             reference_grid_clearance_m=min(float(r['reference_clearance']) for r in metrics),

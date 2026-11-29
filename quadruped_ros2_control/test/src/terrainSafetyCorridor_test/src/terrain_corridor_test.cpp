@@ -7,6 +7,8 @@
 #include <boost/property_tree/info_parser.hpp>
 #include <ocs2_quadruped_controller/interface/constraint/SwingTrajectoryPlanner.h>
 #include <Eigen/Geometry>
+#include <yaml-cpp/yaml.h>
+#include <minvo_test/scene_planner.h>
 #include <algorithm>
 #include <array>
 
@@ -118,7 +120,8 @@ void verifyConversion(const TerrainSafetyCorridor& corridor, const BSpline& curv
         vertices.col(2).array() += corridor.footRadius;
         for (const auto& face : cell.halfSpaces) {
             for (int j = 0; j < 6; ++j, ++row) {
-                const double direct = face.normal.dot(vertices.row(j).transpose()) - face.planningOffset + corridor.numericalMargin;
+                const double direct = face.normal.dot(vertices.row(j).transpose()) - face.planningOffset +
+                                      face.basisMargin + corridor.numericalMargin;
                 require(std::abs((linear.A.row(row).dot(q) - linear.b[row]) - direct) < 1e-12,
                         "MINVO 3N row conversion or sphere-centre translation incorrect");
             }
@@ -196,46 +199,61 @@ struct Scene {
     double duration;
     SwingTrajectoryPlanner::Config settings;
 };
-Scene makeScene(const std::string& name, const SwingTrajectoryPlanner::Config& settings, double duration, int swing = 0) {
+Scene makeScene(const std::string& name, SwingTrajectoryPlanner::Config settings, double duration,
+                const std::filesystem::path& fixtureDir, int swing = 0) {
+    // A single source of truth for both test packages. Flat remains an online baseline.
+    const auto fixture = name == "flat" ? YAML::Node(YAML::NodeType::Undefined) :
+        YAML::LoadFile((fixtureDir / (name == "bar" ? "single.yaml" : name + ".yaml")).string());
     auto map = std::make_shared<convex_plane_decomposition::PlanarTerrain>();
-    map->gridMap.setFrameId("map");
-    // Full pillar/stair sequences follow minvo_test geometry; stair contacts
-    // are shifted inward to reserve the production tracking tube.
-    // Ten-centimetre bar; each displayed swing is independently optimized.
-    map->gridMap.setGeometry(grid_map::Length(1.10, 0.8), 0.005, grid_map::Position(0.40, 0.0));
-    map->gridMap.add("elevation");
+    map->gridMap.setFrameId(fixture ? fixture["frame"].as<std::string>() : "map");
+    if (fixture) {
+        const auto m = fixture["map"];
+        map->gridMap.setGeometry(grid_map::Length(m["length"][0].as<double>(), m["length"][1].as<double>()),
+            m["resolution"].as<double>(), grid_map::Position(m["center"][0].as<double>(), m["center"][1].as<double>()));
+        const auto r = fixture["reference"];
+        settings.swingHeight = r["swing_height"].as<double>();
+        settings.swingTimeScale = r["swing_time_scale"].as<double>();
+        settings.liftOffVelocity = r["lift_off_velocity"].as<double>();
+        settings.touchDownVelocity = r["touch_down_velocity"].as<double>();
+        settings.footRadius = fixture["foot_radius"].as<double>();
+    } else {
+        map->gridMap.setGeometry(grid_map::Length(1.10, 0.8), 0.005, grid_map::Position(0.40, 0.0));
+    }
+    map->gridMap.add("elevation", 0.0);
     for (grid_map::GridMapIterator it(map->gridMap); !it.isPastEnd(); ++it) {
         grid_map::Position p;
         map->gridMap.getPosition(*it, p);
         double z = 0.0;
-        if (std::abs(p.y()) <= 0.25) {
-            if (name == "bar" && p.x() >= 0.20 && p.x() <= 0.23) z = 0.10;
-            if (name == "pillars") {
-                for (double left : {0.13, 0.31, 0.49, 0.67})
-                    if (p.x() >= left && p.x() <= left + 0.10) z = 0.06;
-            }
-            if (name == "stairs") {
-                if (p.x() >= 0.12 && p.x() <= 0.27) z = 0.10;
-                if (p.x() > 0.27 && p.x() <= 0.42) z = 0.20;
-                if (p.x() > 0.42 && p.x() <= 0.57) z = 0.30;
-            }
+        if (fixture) for (const auto& box : fixture["obstacles"]) {
+            if (p.x() >= box[0].as<double>() && p.x() <= box[1].as<double>() &&
+                p.y() >= box[2].as<double>() && p.y() <= box[3].as<double>())
+                z = std::max(z, box[4].as<double>());
         }
         map->gridMap.at("elevation", *it) = z;
     }
     auto terrain = std::make_shared<GridMapTerrainInterface>(map, "elevation");
-    const std::vector<double> landings = name == "stairs" ? std::vector<double>{0.085, 0.225, 0.375, 0.525} :
-        name == "pillars" ? std::vector<double>{0.105, 0.205, 0.385, 0.565, 0.745} :
-        std::vector<double>{0.10, name == "bar" ? 0.40 : 0.34};
-    const double startX = landings.at(swing), goalX = landings.at(swing + 1);
-    const double startZ = terrain->getHeight(startX, 0.10), goalZ = terrain->getHeight(goalX, 0.10);
+    Eigen::Vector3d start(0.10, 0.10, 0), goal(0.34, 0.10, 0);
+    if (fixture) {
+        const auto swings = fixture["swings"];
+        require(swings.size() == (name == "pillars" ? 4u : name == "stairs" ? 3u : 1u), "Unexpected fixture swing count");
+        const auto entry = swings[swing];
+        for (int axis = 0; axis < 3; ++axis) {
+            start[axis] = entry["start"][axis].as<double>();
+            goal[axis] = entry["goal"][axis].as<double>();
+        }
+        duration = entry["duration"].as<double>();
+    }
+    require(duration > 0 && settings.swingTimeScale > 0 && settings.swingHeight >= 0 && settings.footRadius > 0 &&
+            start.allFinite() && goal.allFinite(), "Invalid shared scene fixture");
+    start.z() = terrain->getHeight(start.x(), start.y());
+    goal.z() = terrain->getHeight(goal.x(), goal.y());
     const double scaling = std::min(1.0, duration / settings.swingTimeScale);
-    // Production nominal swing BEFORE terrain-adaptive peak/QP correction.
-    auto curve = createSwingHeightBSpline(0, duration, startZ, scaling * settings.liftOffVelocity,
-        std::max(startZ, goalZ) + scaling * settings.swingHeight, goalZ, scaling * settings.touchDownVelocity);
+    auto curve = createSwingHeightBSpline(0, duration, start.z(), scaling * settings.liftOffVelocity,
+        std::max(start.z(), goal.z()) + scaling * settings.swingHeight, goal.z(), scaling * settings.touchDownVelocity);
     const Eigen::VectorXd progress = (Eigen::VectorXd(7) << 0, 0, 0, 0.5, 1, 1, 1).finished();
     const Eigen::VectorXd z = curve.getControlPoints().col(2);
-    curve.setControlPoints(Eigen::VectorXd::Constant(7, startX) + progress * (goalX - startX),
-                          Eigen::VectorXd::Constant(7, 0.10), z);
+    curve.setControlPoints(Eigen::VectorXd::Constant(7, start.x()) + progress * (goal.x() - start.x()),
+                          Eigen::VectorXd::Constant(7, start.y()) + progress * (goal.y() - start.y()), z);
     return {map, terrain, curve, duration, settings};
 }
 
@@ -258,7 +276,8 @@ void exportScene(const std::filesystem::path& dir, const std::string& name, cons
         const auto& cell = corridor.cells[i];
         for (const auto& p : cell.halfSpaces)
             planes << i << ',' << cell.start << ',' << cell.end << ',' << p.normal.x() << ',' << p.normal.y() << ',' << p.normal.z()
-                   << ',' << p.geometricOffset << ',' << p.planningOffset << ',' << p.planningOffset - corridor.numericalMargin << '\n';
+                   << ',' << p.geometricOffset << ',' << p.planningOffset << ','
+                   << p.planningOffset - p.basisMargin - corridor.numericalMargin << '\n';
         for (bool planning : {false, true}) {
             for (const auto& v : corridorVertices(cell, planning))
                 vertices << i << ',' << (planning ? "plan" : "geom") << ',' << v.x() << ',' << v.y() << ',' << v.z() << '\n';
@@ -277,7 +296,7 @@ void exportScene(const std::filesystem::path& dir, const std::string& name, cons
 }
 
 visualization_msgs::msg::MarkerArray sceneMarkers(
-    const Scene& scene, const SwingTrajectoryQpOptimizer::OptimizedTrajectory& result,
+    const Scene& scene, const minvo_test::ScenePlan& result,
     const std_msgs::msg::Header& header) {
     using Marker = visualization_msgs::msg::Marker;
     visualization_msgs::msg::MarkerArray markers;
@@ -287,7 +306,7 @@ visualization_msgs::msg::MarkerArray sceneMarkers(
     // semantics, never time-cell indices. Display uses contact-reference coordinates.
     const std::array<std::array<float, 3>, 7> colors{{
         {{0.82f, 0.54f, 0.16f}}, {{0.45f, 0.47f, 0.49f}}, {{0.0f, 0.55f, 0.20f}},
-        {{0.50f, 0.39f, 0.64f}}, {{0.35f, 0.66f, 0.71f}}, {{0.78f, 0.26f, 0.26f}}, {{0.15f, 0.46f, 0.60f}}
+        {{0.50f, 0.39f, 0.64f}}, {{0.35f, 0.66f, 0.71f}}, {{236.f/255, 38.f/255, 52.f/255}}, {{38.f/255, 118.f/255, 153.f/255}}
     }};
     auto marker = [&](const std::string& ns, int type, int color, double width) {
         Marker m; m.header = header; m.ns = ns; m.id = static_cast<int>(markers.markers.size());
@@ -332,18 +351,18 @@ visualization_msgs::msg::MarkerArray sceneMarkers(
             }
         }
     }
-    auto nominal = marker("nominal_contact_reference", Marker::LINE_LIST, 5, 0.003);
+    auto nominal = marker("nominal_contact_reference", Marker::LINE_LIST, 5, 0.004);
     auto optimized = marker("optimized_contact_reference", Marker::LINE_STRIP, 6, 0.004);
     auto collision = marker("nominal_collision_samples", Marker::SPHERE_LIST, 5, 0.005);
     collision.scale.y = collision.scale.z = collision.scale.x;
-    for (int i = 0; i <= 400; ++i) {
-        const double t = scene.duration * i / 400.0;
+    for (int i = 0; i <= 600; ++i) {
+        const double t = scene.duration * i / 600.0;
         const Eigen::Vector3d shift(0, 0, result.corridor.footRadius);
         const Eigen::Vector3d ref = scene.curve.getPosition(t) + shift;
         optimized.points.push_back(point(result.bspline->getPosition(t) + shift));
-        if (i < 400 && (i / 6) % 2 == 0) {
+        if (i < 600 && (i / 8) % 2 == 0) {
             nominal.points.push_back(point(ref));
-            nominal.points.push_back(point(scene.curve.getPosition(scene.duration * (i+1) / 400.0) + shift));
+            nominal.points.push_back(point(scene.curve.getPosition(scene.duration * (i+1) / 600.0) + shift));
         }
         if (i % 8 == 0 && physicalClearance(scene, scene.curve, t, result.corridor.footRadius) < -1e-8)
             collision.points.push_back(point(ref));
@@ -352,26 +371,12 @@ visualization_msgs::msg::MarkerArray sceneMarkers(
     return markers;
 }
 
-SwingTrajectoryQpOptimizer::OptimizedTrajectory runPipeline(const Scene& scene, const std::string& name,
+minvo_test::ScenePlan runPipeline(const Scene& scene, const std::string& name,
                                                           const std::filesystem::path& output) {
     auto config = scene.settings.terrainQpConfig;
-    config.safetyCorridorEnabled = true;
-    config.geometryMode = SwingGeometryMode::Minvo;
     config.footRadius = scene.settings.footRadius;
-    config.corridorConfig.footRadius = config.footRadius;
-    // A 10 cm obstacle exceeds the nominal peak: allow enough local vertical
-    // search space, while keeping the production foot/tracking safety margins.
-    if (name.rfind("bar", 0) == 0) {
-        config.corridorConfig.verticalExtent = 0.14;
-        config.maxCorrection = 0.20;
-    }
-    config.checkReference = false;
-    config.verifyOutput = true;
-    config.verbose = false;
     const auto begin = std::chrono::steady_clock::now();
-    SwingTrajectoryQpOptimizer qp(config, scene.terrain);
-    const auto result = qp.optimizeSwingTrajectory(scene.curve, 0.0, scene.duration,
-        scene.curve.getPosition(0), scene.curve.getPosition(scene.duration));
+    const auto result = minvo_test::planSwing(scene.settings, scene.terrain, scene.curve, scene.duration);
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
     require(result.valid(), name + ": MINVO pipeline failed (" + result.corridor.failureReason + ")");
     require(result.corridorCertified && result.corridorMaxViolation <= 1e-9, name + ": corridor output not certified");
@@ -395,7 +400,7 @@ SwingTrajectoryQpOptimizer::OptimizedTrajectory runPipeline(const Scene& scene, 
     require(minOptimized >= -1e-8, name + ": optimized sphere intersects terrain");
     if (name.rfind("flat", 0) != 0 && name.find("_swing0") != std::string::npos) {
         require(minReference < -1e-4, name + ": nominal swing never collided with terrain");
-        require(result.correctionCost > 1e-10, name + ": never exercised a QP correction");
+        require(result.referenceDeviation > 1e-10, name + ": never exercised a QP correction");
     }
     std::cout << "  reference_min_clearance=" << minReference << " optimized_min_clearance=" << minOptimized
               << " duration=" << scene.duration << '\n';
@@ -403,7 +408,7 @@ SwingTrajectoryQpOptimizer::OptimizedTrajectory runPipeline(const Scene& scene, 
         for (double t : {0.0, scene.duration}) {
             const Eigen::VectorXd phase = Eigen::VectorXd::Constant(1, t);
             const Eigen::MatrixXd a = result.bspline->generateSplineDerivativeBasis(phase, derivative) * result.bspline->getControlPoints();
-            const Eigen::MatrixXd b = scene.curve.generateSplineDerivativeBasis(phase, derivative) * scene.curve.getControlPoints();
+            const Eigen::MatrixXd b = Eigen::MatrixXd::Zero(1, 3);
             require((a - b).norm() < 1e-8, "Changed contact velocity/acceleration");
         }
     }
@@ -413,7 +418,7 @@ SwingTrajectoryQpOptimizer::OptimizedTrajectory runPipeline(const Scene& scene, 
     std::cout << "PASS pipeline " << name << " cells=" << result.corridor.cells.size()
               << " rows=" << result.constraintRows << " hull_residual=" << result.corridorMaxViolation
               << " dense_residual=" << worst << " elapsed_ms=" << ms << '\n';
-    std_msgs::msg::Header header; header.frame_id = "map";
+    std_msgs::msg::Header header; header.frame_id = scene.map->gridMap.getFrameId();
     const auto markerStart = std::chrono::steady_clock::now();
     const auto markers = terrainCorridorMarkers({result.corridor, result.corridor, result.corridor, result.corridor}, header);
     const double markerMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - markerStart).count();
@@ -423,11 +428,11 @@ SwingTrajectoryQpOptimizer::OptimizedTrajectory runPipeline(const Scene& scene, 
         std::filesystem::create_directories(output);
         std::ofstream metrics(output / (name + "_metrics.csv"));
         metrics << std::setprecision(17)
-                << "schema,duration,foot_radius,swing_height,lift_off_velocity,touch_down_velocity,contact_phase,reference_min_clearance,optimized_min_clearance,corridor_max_violation,correction_cost,output_certificate,vertical_extent,max_correction\n"
+                << "schema,duration,foot_radius,swing_height,lift_off_velocity,touch_down_velocity,contact_phase,reference_min_clearance,optimized_min_clearance,corridor_max_violation,reference_deviation_sq,output_certificate,vertical_extent,max_correction\n"
                 << "2," << scene.duration << ',' << config.footRadius << ',' << scene.settings.swingHeight
                 << ',' << scene.settings.liftOffVelocity << ',' << scene.settings.touchDownVelocity
                 << ',' << config.corridorConfig.contactPhase << ',' << minReference << ',' << minOptimized
-                << ',' << result.corridorMaxViolation << ',' << result.correctionCost << ',' << static_cast<int>(result.certificate.status) << ',' << config.corridorConfig.verticalExtent << ',' << config.maxCorrection << '\n';
+                << ',' << result.corridorMaxViolation << ',' << result.referenceDeviation << ',' << static_cast<int>(result.certificate.status) << ',' << config.corridorConfig.verticalExtent << ',' << config.maxCorrection << '\n';
     }
     if (!output.empty()) exportScene(output, name, scene, result.corridor, *result.bspline);
     return result;
@@ -438,6 +443,7 @@ int main(int argc, char** argv) {
     try {
         std::string selected = "all";
         std::filesystem::path output;
+        std::filesystem::path fixtureDir = ament_index_cpp::get_package_share_directory("minvo_test") + "/config";
         bool publish = false;
         const auto robotShare = ament_index_cpp::get_package_share_directory("cyberdog_description");
         std::string taskFile = robotShare + "/config/ocs2/task.info";
@@ -445,6 +451,7 @@ int main(int argc, char** argv) {
         for (int i = 1; i < argc; ++i) {
             const std::string arg = argv[i];
             if (arg == "--scene" && i + 1 < argc) selected = argv[++i];
+            else if (arg == "--scene-config-dir" && i + 1 < argc) fixtureDir = argv[++i];
             else if (arg == "--output" && i + 1 < argc) output = argv[++i];
             else if (arg == "--task" && i + 1 < argc) taskFile = argv[++i];
             else if (arg == "--gait" && i + 1 < argc) gaitFile = argv[++i];
@@ -489,15 +496,18 @@ int main(int argc, char** argv) {
             if (selected != "all" && selected != name) continue;
             const int count = name == "pillars" ? 4 : (name == "stairs" ? 3 : 1);
             std::vector<Scene> scenes;
-            std::vector<SwingTrajectoryQpOptimizer::OptimizedTrajectory> results;
+            std::vector<minvo_test::ScenePlan> results;
             for (int swing = 0; swing < count; ++swing) {
-                scenes.push_back(makeScene(name, settings, duration, swing));
-                if (swing) require((scenes[swing - 1].curve.getPosition(duration) -
+                scenes.push_back(makeScene(name, settings, duration, fixtureDir, swing));
+                if (swing) require((scenes[swing - 1].curve.getPosition(scenes[swing - 1].duration) -
                                     scenes[swing].curve.getPosition(0)).norm() < 1e-10,
                                    name + ": discontinuous support positions between swings");
                 results.push_back(runPipeline(scenes.back(), name + "_swing" + std::to_string(swing), output));
             }
             if (!output.empty()) {
+                if (name != "flat") std::filesystem::copy_file(
+                    fixtureDir / (name == "bar" ? "single.yaml" : name + ".yaml"), output / (name + "_config.yaml"),
+                    std::filesystem::copy_options::overwrite_existing);
                 std::ofstream manifest(output / (name + "_swings.csv"));
                 manifest << "swing,stem\n";
                 for (int swing = 0; swing < count; ++swing)
@@ -513,7 +523,7 @@ int main(int argc, char** argv) {
                 auto timer = node->create_wall_timer(std::chrono::milliseconds(500), [&] {
                     scenes.front().map->gridMap.setTimestamp(node->now().nanoseconds());
                     mapPub->publish(*grid_map::GridMapRosConverter::toMessage(scenes.front().map->gridMap));
-                    std_msgs::msg::Header header; header.frame_id = "map"; header.stamp = node->now();
+                    std_msgs::msg::Header header; header.frame_id = scenes.front().map->gridMap.getFrameId(); header.stamp = node->now();
                     visualization_msgs::msg::MarkerArray markers;
                     for (size_t swing = 0; swing < scenes.size(); ++swing) {
                         auto part = sceneMarkers(scenes[swing], results[swing], header);

@@ -42,6 +42,9 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include <ocs2_legged_robot/gait/MotionPhaseDefinition.h>
 
+// 摆动规划总入口。建议阅读顺序：updateTerrain → optimizeSwingTrajectory（完整摆动）
+// 或 replanExecutingSwing → admit（执行中更新）；最终实际激活位于 StateOCS2::SwingPolicyObserver。
+// 脚部样条保存接触参考位置，球心=p_ref+footRadius*ez；时间节点为控制器物理时钟。
 namespace ocs2::legged_robot {
     namespace {
         constexpr int kHeightSplineDegree = 5;
@@ -58,6 +61,8 @@ namespace ocs2::legged_robot {
 
     } // namespace
 
+    // 由起落足 p/v、两端零加速度与中点实际高度构造七控制点五次样条。
+    // 中间控制点一般不等于曲线中点高度，下面用中点基函数反解该控制点。
     BSpline createSwingHeightBSpline(scalar_t swingStartTime, scalar_t swingFinalTime,
                                          scalar_t liftOffHeight, scalar_t liftOffVelocity,
                                          scalar_t midHeight,
@@ -160,6 +165,7 @@ namespace ocs2::legged_robot {
         }
     }
 
+    // 对给定参考的未来区间重新建立证书，不求轨迹 QP；使用不可变地图快照，避免旧地图证书被当成新证书。
     TerrainSafetyCorridor SwingTrajectoryPlanner::certifyReference(const BSpline& reference,
             double start, double end, double after, const TerrainSnapshot& map) const {
         TerrainSafetyCorridor invalid;
@@ -214,6 +220,7 @@ namespace ocs2::legged_robot {
         return corridor;
     }
 
+    // 实际切换前的最后检查之一：核对候选年龄、测量边界、当前地图、剩余碰撞和初始控制可行性。
     SwingTrajectoryPlanner::ActivationCheck SwingTrajectoryPlanner::checkActivation(
             const ExecutionSwing& swing, const ExecutionSwing* previous, double now, double period,
             const Eigen::Vector3d& position, const Eigen::Vector3d& velocity, const TerrainSnapshot& map) const {
@@ -457,6 +464,8 @@ namespace ocs2::legged_robot {
                     updateFootSchedule(eesContactFlagStocks[leg]);
         }
 
+        // 地形规划主流程：按腿、按接触模式找完整摆动窗；相邻非接触模式共享同一条摆动轨迹。
+        // activeExecutionSwings_ 是控制端实际接受的快照，不能拿规划端尚未接受的候选当执行事实。
         const auto activeSwings = std::atomic_load(&activeExecutionSwings_);
         for (size_t j = 0; j < numFeet_; j++) {
             const auto previous = std::move(feetHeightTrajectories_[j]);
@@ -491,6 +500,8 @@ namespace ocs2::legged_robot {
                             }
                         }
                     }
+                    // 已起摆的轨迹优先复用已接受参考，避免每次 MPC 更新重新生成整段曲线导致跳变。
+                    // 有新地形证据时，只能经在线重规划准入路径替换。
                     if (!frozen) frozen = executingSwing(previous, swingStartTime, swingFinalTime, initTime);
                     if (frozen) {
                         for (size_t i = 0; i < previousCorridors.size(); ++i) {
@@ -536,6 +547,8 @@ namespace ocs2::legged_robot {
                     // collision. Target the same bound the QP uses, plus an
                     // execution allowance, so the profile the QP is asked to
                     // certify is not already on the constraint surface.
+                    // 尚未执行的摆动：沿起落足连线查询地形，先提高名义峰值，再受 IK 高度上界约束。
+                    // 这一步只生成 QP 初值，不是安全证书；后续仍要检查连续几何和导数。
                     scalar_t adaptiveSwingHeight = config_.swingHeight;
                     bool raisedObstacle=false;
                     if (terrainInterface_ && swingFinalTime >= initTime && swingStartTime <= finalTime) {
@@ -656,8 +669,10 @@ namespace ocs2::legged_robot {
                             [&, j](double t, const Eigen::Vector3d& p) { return legClearance_(j,t,p); }) :
                             SwingTrajectoryQpOptimizer::CollisionClearance{});
                     };
+                    // 完整摆动 QP：固定该初值的 XY 时序，优化自由 Z 控制点，并检查脚部和小腿几何。
                     auto optimized=optimize(referenceSpline);
                     auto footFeasibleFallback=optimized.footFeasibleFallback;
+                    // 若台阶附近首个 XY 时序无解，改用“先抬脚再前移”的初值重试同一约束问题。
                     if (!optimized.valid() && (raisedObstacle || std::abs(liftOff.z()-touchDown.z())>.02)) {
                         // A riser can make the rounded seed's fixed XY timing
                         // infeasible. Try lifting before transfer in the SAME
@@ -704,6 +719,8 @@ namespace ocs2::legged_robot {
                         terrainCorridors_[j].back().valid = false;
                     terrainCorridorStarts_[j].push_back(swingStartTime);
                     terrainCorridorEnds_[j].push_back(swingFinalTime);
+                    // 求解/验证失败不等于立即停止整机：下面会选择可用延续曲线并重新认证。
+                    // 因此“QP 准入失败”和“最终整机未通过”不是同一个事件。
                     if (!optimized.valid()) {
                         // guardrail: QP infeasible or output certification failed.
                         // Retain a foot-feasible QP curve when whole-leg checks
@@ -778,6 +795,7 @@ namespace ocs2::legged_robot {
             }
             feetHeightTrajectoriesEvents_[j] = eventTimes;
         }
+        // 将每条参考及其对应的起落足时间、走廊一起发布为不可变快照；避免跨线程读到半更新数据。
         auto snapshot = std::make_shared<ExecutionSwings>();
         for (size_t leg = 0; leg < numFeet_; ++leg) {
             for (size_t i = 0; i < terrainCorridors_[leg].size(); ++i) {
@@ -799,6 +817,8 @@ namespace ocs2::legged_robot {
     // Section 4.4 / Algorithm 1 steps 2-4 for one executing swing. Returns the
     // reference to execute: the state-corrected candidate when every admission
     // condition holds, otherwise the unchanged previous reference.
+    // 执行中更新流程：触发/节流 → 预测激活边界 → 新地图走廊 → admit → 控制/整腿复核。
+    // 任何阶段拒绝都返回 executing，落足时间与落足目标不因在线更新而被偷偷更换。
     BSpline SwingTrajectoryPlanner::replanExecutingSwing(
         size_t leg, const BSpline &executing, scalar_t swingStartTime, scalar_t swingFinalTime,
         scalar_t initTime, const SwingFootState &footPosition, const SwingFootState &footVelocity,
@@ -827,6 +847,7 @@ namespace ocs2::legged_robot {
         // WBC handles tracking. Replan when the executing reference loses its
         // certificate on the synchronized map, rather than for tracking noise.
         // A pending activation must still be checked against the fresh state.
+        // 当前参考在新地图上仍有有效证书时不因普通跟踪噪声重规划；跟踪由执行层处理。
         if (!std::isfinite(pendingActivation_[leg])) {
             for (size_t i=0;i<terrainCorridors_[leg].size();++i)
                 if (std::abs(terrainCorridorStarts_[leg][i]-swingStartTime)<1e-8 &&
@@ -860,6 +881,7 @@ namespace ocs2::legged_robot {
         const Eigen::Vector3d acceleration = footAcceleration[leg];
         // Always re-read the synchronized terrain snapshot. An executing swing's
         // previous map certificate must not silently become a new-map certificate.
+        // 规划请求时按配置延迟外推 p/v，并用已分配 WBC 加速度预测；真正激活时重新读当前边界。
         const double delay = activating ? 0.0 : cfg.activationDelay;
         const double activation = initTime + delay;
         auto corridor = replanner_.buildStateMatchedCorridor(*terrainInterface_, executing,
@@ -883,6 +905,7 @@ namespace ocs2::legged_robot {
                 return executing;
             }
         }
+        // 延迟传播误差：ep += delay*ev + 1/2*w*delay^2，ev += w*delay；随候选一起预留安全空间。
         auto predictionConfig = cfg;
         // Eq. (34), including input/model mismatch in disturbanceBound.
         predictionConfig.positionUncertainty += delay * cfg.velocityUncertainty +
@@ -898,6 +921,7 @@ namespace ocs2::legged_robot {
             decision = prediction.admit(executing, corridor, swingStartTime, activation, swingFinalTime,
                 footPosition[leg] + delay * footVelocity[leg] + 0.5 * delay * delay * acceleration,
                 footVelocity[leg] + delay * acceleration, acceleration, heightBounds);
+            // 预测准入通过只登记待激活时刻，此周期仍执行旧参考；到时必须重读状态、重走准入。
             if (decision.admitted()) {
                 pendingActivation_[leg] = activation;
                 pendingEnd_[leg] = swingFinalTime;
@@ -910,6 +934,7 @@ namespace ocs2::legged_robot {
             decision = replanner_.admit(executing, corridor, swingStartTime, initTime, swingFinalTime,
                                        footPosition[leg], footVelocity[leg], acceleration, heightBounds);
         }
+        // 轨迹几何准入后，还检查激活点的 HOCBF/误差管控制行；无可行初始控制时撤销准入统计。
         if (decision.admitted() && config_.safetyFilterConfig.enabled && phase>=contactPhase) {
             const auto& filterConfig = config_.safetyFilterConfig;
             SwingSafetyFilter::FootState state;
@@ -927,6 +952,7 @@ namespace ocs2::legged_robot {
                 replanner_.revokeAdmission(decision.outcome);
             }
         }
+        // 再筛选整腿采样净空与 IK 工作空间；它们是额外执行检查，不能替代足端连续碰撞认证。
         if (decision.admitted() && !clearLegReference(legClearance_,leg,decision.candidate,
                                                      activation,swingFinalTime,40)) {
             decision.outcome=SwingReplanOutcome::RejectedCandidate;
@@ -947,6 +973,7 @@ namespace ocs2::legged_robot {
                 }
             }
         }
+        // 在线替换要求整个剩余曲线被证明安全：Unknown 同样拒绝，严于完整摆动 QP 的延续处理。
         if (decision.admitted() &&
             SwingCollisionCertifier(terrainInterface_, config_.terrainQpConfig.collisionCheck)
                 .check(decision.candidate, config_.footRadius).status != CollisionStatus::ProvenSafe) {
@@ -1098,6 +1125,7 @@ namespace ocs2::legged_robot {
         return std::min(1.0, (finalTime - startTime) / swingTimeScale);
     }
 
+    // 配置加载入口：从 task.info 对应字段覆盖默认值；读参数时应同时查看这里的联动赋值与检查。
     SwingTrajectoryPlanner::Config loadSwingTrajectorySettings(const std::string &fileName,
                                                                const std::string &fieldName, bool verbose) {
         boost::property_tree::ptree pt;

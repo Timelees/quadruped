@@ -1,131 +1,137 @@
-# 固定触地时刻实验包
+# 固定触地时刻实验
 
-本包调用控制器的生产 C++ 样条、在线重规划、MINVO 走廊与激活实例化实现，并驱动原 `stair10cm` Gazebo 世界。算法机制试验与整机试验独立记录。结论、逐图用途和未验收项见 [验收报告](VALIDATION.md)。
+本包调用当前已安装的控制器算法进行离线重放，并通过无界面 Gazebo 测量整机通过事件。脚本不主动构建。批次名同时对应 `data/<批次>/` 和 `figure/<批次>/`，图片只保存 PNG、SVG。
 
-## 在 RViz 中观看实验
+当前批次是 `current_20261127`。数据目录已清除以前批次，图片统一位于 `figure/current_20261127/`，不再分 `main/` 和 `paper_with_gazebo/`。取消三档高度的 `fig5_state_splicing`，共保留 21 张图。
 
-此前批量 Gazebo 采集使用无界面模式，`run_trial.py` 原先固定传入 `rviz:=false`。实验分为两类：机制试验/5600 格点扫描直接调用控制器算法，保存规划与认证结果；Gazebo 试验自动驱动机器人往返，记录触地、实际足端位姿、WBC、参考轨迹和重规划日志。离线成功率不等于机器人成功率。
+## 使用入口
 
-### 观看新的 Gazebo 实验
-
-在工作区根目录执行以下命令，无须为 Python/配置修改构建；需要此前已构建的控制器和 ROS 环境。输出名称必须是新的。关闭 RViz 不会中断采集，Ctrl+C 在启动终端结束整个试验；试验完成后自动关闭本轮 RViz 和 Gazebo。
+先进入本包目录。仿真或 C++ 实验需要先 source ROS 和工作空间；仅重绘不需要启动 ROS。
 
 ```bash
 source /opt/ros/humble/setup.bash
-source install/setup.bash
-EXP=src/quadruped_ros2_control/test/src/fixed_touchdown_experience
-python3 "$EXP/scripts/run_experiment.py"   --output "$EXP/data/my_rviz/h12_0" --height .12   --seconds 65 --domain 171 --rviz
+source /home/lee/Code/quadruped_control_ws/install/setup.bash
+cd /home/lee/Code/quadruped_control_ws/src/quadruped_ros2_control/test/src/fixed_touchdown_experience
+export PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
 ```
 
-`--height .10/.12/.14` 选择障碍高度，`--passes 3` 可往返采集，默认速度 0.25 m/s。这个入口仍执行同一套采集和隔离参数逻辑，仅开启可视化，不修改算法或放宽成功条件。默认使用感知地图；真值高度层诊断必须显式传入 `--reveal --truth-map --map-visible-from-start`，画面和 manifest 会标明来源。
-
-RViz 默认 Fixed Frame 为 `odom`，可看到机器人、四腿参考轨迹、感知地图以及 `/terrain_safety_corridor`。新增 `/fixed_touchdown/trial_status` 文本位于障碍上方，显示最近一条在线重规划决策和拒绝原因；`CANDIDATE ADMITTED` 仅指规划候选，只有 `APPLIED at control boundary` 表示实际控制边界应用。文字保留最近事件，当前动作结合机器人和轨迹观察；无在线日志时明确显示等待，不能把它解读为所有未来摆动规划均未运行。显示选项过多时可先关闭点云和 signedDistanceField。
-
-### 慢放已采集的机制实验
-
-这个入口读取真实保存的算法输出，不重新求解，不是机器人执行录像。默认循环慢放，可随时 Ctrl+C；不需要 Gazebo。
+只重绘当前已有数据，不启动仿真，不替换原始数据目录：
 
 ```bash
-source /opt/ros/humble/setup.bash
-source install/setup.bash
-EXP=src/quadruped_ros2_control/test/src/fixed_touchdown_experience
-ROS_DOMAIN_ID=172 python3 "$EXP/scripts/replay_rviz.py"   --events "$EXP/data/protocol_20261122_matched/mechanism/mechanism_events.jsonl"   --height .12 --index 3 --speed .05 --rviz
+/usr/bin/python3 scripts/run_suite.py --name current_20261127 --replot-only
 ```
 
-蓝色虚线为旧参考，橙色为已实例化的新参考，红色为沿参考运动的名义足端球；小蓝点和绿点分别标出发现与激活位置。障碍在记录的发现时刻显现，新参考在记录的激活时刻显示。球心按控制器定义从接触参考上移一个足端半径。顶部显示发现前/发现后/更新参考阶段及固定触地时刻。`--index` 按该高度在原始文件中的顺序选择事件，不按效果筛选；部分事件发现与激活相同，不存在中间等待阶段。`--speed .05` 把 0.4 s 摆动放慢到约 8 s，`--cycles 1` 仅播放一次。此入口不重放 WBC/HOCBF 或实测足端运动，也不发布 `/clock`，请与实时仿真使用不同 ROS_DOMAIN_ID。
-
-## 构建与环境
-
-从工作区根目录执行；仅在需要构建时运行下面的构建命令。构建与 Gazebo 仿真互斥，不修改用户的默认 task/gait/world 文件。
+新采集完整实验，使用一个尚不存在的批次名：
 
 ```bash
-source /opt/ros/humble/setup.bash
-source install/setup.bash
-CMAKE_BUILD_PARALLEL_LEVEL=1 MAKEFLAGS=-j1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
-  nice -n 10 colcon build --executor sequential --parallel-workers 1 \
-  --packages-select ocs2_quadruped_controller fixed_touchdown_experience \
-  --allow-overriding ocs2_quadruped_controller
-source install/setup.bash
+/usr/bin/python3 scripts/run_suite.py --name new_20261127 --domain 218
 ```
 
-`src/fixed_touchdown_experience` 是本包的 colcon 发现软链接。Gazebo 驱动复用同级 `terrainSafetyCorridor_test` 的采集、真值及生命周期脚本。ROS2/Gazebo 依赖沿用 QUICK_START，绘图和机制复核使用 NumPy、Matplotlib，WBC 多面体分析使用 SciPy。绘图对齐检查使用 nature-figure skill，可通过 `NATURE_FIGURE_SKILL` 指定其根目录。PDF 碰撞审查另需 PyMuPDF。
+新采集沿用 0.25 m/s、0.4 s 摆动和独立单障碍。Gazebo 串行无界面运行，不启动 RViz。完整协议包括 84 个机制条件、5600 次扩展扫描、23100 次论文机制计算、三个自然感知模式、一个 WBC 导出先导、420 次受控显露仿真，以及 10/12/14 cm 各至少 100 个合格触地观测。采集异常的中间记录保留在 `data/<批次>_incomplete/`。
 
-## 生产算法机制试验
+## 各实验程序、数据和图片
+
+以下数据路径均相对于 `data/current_20261127/`，图片路径均相对于 `figure/current_20261127/`。表中的 C++ 程序通过 `ros2 run fixed_touchdown_experience <程序名>` 调用；Python 脚本通过 `/usr/bin/python3 scripts/<脚本名>` 调用。
+
+| 实验 | 数据生成程序 | 绘图输入 | 对应图片 |
+|---|---|---|---|
+| 固定终端的轨迹修复 | `mechanism_experiment` | `mechanism/mechanism_events.jsonl`、`mechanism_scan.csv` | `h10/`、`h12/`、`h14/` 下 `fig1_trajectory_update`、`fig3_continuous_safety`、`fig4_terminal_boundary` |
+| 触地时序 | `collect_timing.py` → `run_experiment.py` | `timing/h*_repeat_*.json`、对应 `.manifest.json`、`.csv`、`_wbc.csv` | 三个高度目录下 `fig2_fixed_touchdown_timing` |
+| 参考与真实执行 | `run_experiment.py --safety off/hocbf/full` | `execution/natural10_{off,hocbf,full}` 对应的结果、manifest、阶段 CSV、WBC CSV、真实位姿 CSV 和 `.world.sdf` | `fig6_reference_execution` |
+| 完整剩余轨迹无碰撞率 | `feasibility_sweep` → `hull_export` → `audit_sweep_clearance.py` | `extended/sweep/full_clearance.csv` | `fig7_remaining_curve_safety_rate` |
+| 重规划计算耗时 | `feasibility_sweep` 与 Gazebo 先导 | `extended/sweep/trials.csv`、`extended/gazebo_pilot.replans.json` | `fig8_replanning_latency` |
+| MINVO/Bernstein 凸包 | `hull_export --reference` | `extended/reference_hulls.jsonl` | `fig9_minvo_bernstein` |
+| 实际 WBC 模型输入可行域 | `run_experiment.py` 配合 `FIXED_TOUCHDOWN_EXPORT` → `analyze_extended.py` | `extended/selected_control.csv`、`input_bounds.csv`、`input_slice.json`、`selected_swing.json` | `fig10_real_input_feasibility` |
+| HOCBF 及保持残差 | 同上 | `extended/selected_hocbf.csv`、`selected_hocbf_swing.json` | `fig11_hocbf_residual` |
+| 剩余时间分层可行性 | `paper_mechanism_sweep` 的 `heatmap` 组；`run_gazebo_crossing_sweep.py` 补采整机部分 | `paper_mechanisms/trials.csv` 中 `experiment=heatmap`、`manifest.json`、`gazebo_grid/execution.csv` | `remaining_time_feasibility` |
+| 延迟与激活时钟 | `paper_mechanism_sweep` 的 `delay` 组 | `paper_mechanisms/trials.csv` 中 `experiment=delay`、`manifest.json` | `planning_delay_activation` |
+| Hermite 修正时长 | `paper_mechanism_sweep` 的 `hermite` 组 | `paper_mechanisms/trials.csv` 中 `experiment=hermite`、`manifest.json` | `hermite_duration_feasibility` |
+
+主图使用 `scripts/plot_figures.py`，后三组机制图使用 `scripts/plot_paper_mechanisms.py`；统一入口调用二者。派生坐标表、图注和选样统计写入 `data/<批次>/analysis/`，扩展图的统计表写入 `extended/`。保留的 JSON/JSONL 是绘图需要的几何、样条、边界、投影或运行结果，不能按扩展名全部删除。
+
+## 单独运行各实验
+
+以下为单项采集接口。`D` 必须指向新的实验目录；C++ 程序不覆盖已存在的结果。单项记录可用于检查对应实验，完整批次通过统一入口整理及重绘。
 
 ```bash
-EXP=src/quadruped_ros2_control/test/src/fixed_touchdown_experience
-TASK=src/quadruped_ros2_control/descriptions/cyberdog_description/config/ocs2/task.info
-ros2 run fixed_touchdown_experience mechanism_experiment "$EXP/data/my_mechanism" "$TASK"
-ros2 run fixed_touchdown_experience verify_data.py "$EXP/data/my_mechanism"
+EXP=/home/lee/Code/quadruped_control_ws/src/quadruped_ros2_control/test/src/fixed_touchdown_experience
+TASK=/home/lee/Code/quadruped_control_ws/src/quadruped_ros2_control/descriptions/cyberdog_description/config/ocs2/task.info
+D="$EXP/data/new_20261127"
+mkdir -p "$D"
+
+# 1. 轨迹修复、连续几何与固定终端
+ros2 run fixed_touchdown_experience mechanism_experiment "$D/mechanism" "$TASK"
+
+# 2. 触地时序：失败运行保留，按参考足印与障碍重叠条件收集
+/usr/bin/python3 scripts/collect_timing.py --data "$D/timing" --target 100 --max-runs 80 --domain 218
+
+# 3. 三模式参考/执行对比：每模式一次，不能解释为模式成功率
+for mode in off hocbf full; do
+  /usr/bin/python3 scripts/run_experiment.py --output "$D/execution/natural10_$mode" \
+    --height .10 --speed .25 --seconds 65 --seed 194 --safety "$mode" --domain 218
+done
+
+# 4. 5600 次高度×剩余时间扫描、完整曲线复核和参考凸包
+ros2 run fixed_touchdown_experience feasibility_sweep "$TASK" "$D/extended/sweep" .4
+ros2 run fixed_touchdown_experience hull_export "$D/extended/sweep/accepted.jsonl" "$D/extended/sweep/hulls_instantiated.jsonl"
+/usr/bin/python3 scripts/audit_sweep_clearance.py "$D/extended/sweep"
+ros2 run fixed_touchdown_experience hull_export --reference "$D/extended/reference_hulls.jsonl"
+
+# 5. 实际 WBC 模型导出及输入/HOCBF 分析
+FIXED_TOUCHDOWN_EXPORT="$D/extended/wbc.jsonl" /usr/bin/python3 scripts/run_experiment.py \
+  --output "$D/extended/gazebo_pilot" --height .10 --speed .25 --seconds 65 --seed 194 --safety full --domain 218
+/usr/bin/python3 scripts/analyze_extended.py "$D/extended"
+
+# 6. 三组离线机制：每条件 100 个配对种子；all 可换为 heatmap、delay 或 hermite
+ros2 run fixed_touchdown_experience paper_mechanism_sweep "$TASK" "$D/paper_mechanisms" 100 all
+
+# 7. 受控显露：6 高度×7 请求剩余时间，每格 10 次，可续采
+/usr/bin/python3 scripts/run_gazebo_crossing_sweep.py --data "$D/gazebo_grid" --replicates 10 --domain 218
+# 已有 execution.csv 时使用 --resume，跳过已完成的条件与种子
 ```
 
-以新目录保存 84 个条件，由 10、12、14 cm 障碍高度、7 个发现时刻和 4 个交付延迟组成。参考轨迹的摆动区间为 `[0,0.4]` s，X 从 0 到 0.20 m，Y 为 0。障碍中心 x=0.15 m，宽 0.03 m、长 1 m。调用控制器的配置加载器，读取走廊、重规划和求解约束。末尾的可选参数可在 0.08–0.16 m 范围内改变障碍中心，便于记录位置敏感性。
+单轮跌倒或超时可能返回非零退出码；它们是实验结果，不能据此删除运行或只保留成功样本。统一入口已区分实验失败与基础设施失败。
 
-机制试验把旧参考 p/v/a 作为给定的激活状态。轨迹 CSV、接受实例 JSONL 及全部拒绝状态分别保存。`verify_data.py` 用 NumPy 复算样条、终点残差和 MINVO 平面约束。整机执行与触地时间来自下节的 Gazebo 采集。
+## 十次样本的 Gazebo 热力图
 
-## Gazebo 单障碍试验
+本批次复用已完成的同条件样本，将 Gazebo 目标降为每格 10 次；离线 a/b 保留每格 100 次。补采并在采满后重绘：
 
 ```bash
-# 每次使用新前缀；脚本拒绝覆盖已有结果。
-ros2 run fixed_touchdown_experience run_experiment.py \
-  --output "$EXP/data/my_hocbf" --domain 181 --height .10 --speed .25
-
-# 受控显露：冻结世界真值地图，在某条正在摆动的腿预测跨障时释放。
-ros2 run fixed_touchdown_experience run_experiment.py \
-  --output "$EXP/data/my_reveal" --domain 182 --height .10 --speed .25 \
-  --reveal --truth-map --reveal-phase .025 --reveal-x -.60 --vertical-extent .15
-
-# 用户允许的诊断消融；单独保存，不与 HOCBF 开启轮次混为一组。
-ros2 run fixed_touchdown_experience run_experiment.py \
-  --output "$EXP/data/my_reveal_off" --domain 183 --height .10 --speed .25 \
-  --reveal --truth-map --reveal-phase 0 --reveal-x -.60 --vertical-extent .15 --safety off
+/usr/bin/python3 scripts/run_gazebo_crossing_sweep.py \
+  --data data/current_20261127/gazebo_grid --replicates 10 --resume --domain 218
+/usr/bin/python3 scripts/run_suite.py --name current_20261127 --replot-only
 ```
 
-默认 `--safety full` 开启 HOCBF 和误差管。`hocbf` 关闭误差管，`off` 关闭安全过滤。`--transport-delay .015` 注入真实 MRT 包等待，区别于仅修改预测时域。默认为 seed=42。异步调度可能造成运行间差异。`--speed` 以 m/s 提供，`--passes` 指定往返次数，`--spawn-x -2.05` 从障碍另一侧开始。
+`--max-new-trials N` 可限制一次新增轮数；之后仍用同一命令 `--resume` 续采。每格对应 `trial=0…9`，种子为 `20261124+trial`，不同条件复用同一组种子。基础设施失败不计为机器人失败，自动重试同一种子最多三次；仍无有效观测则停止并保存 `infrastructure_attempts.csv`。临时运行日志不会留在结果目录。
 
-路线：原点站立→trot→转 180°→仅前进→远侧保持；前进阶段不输入偏航、俯仰或侧向修正。只测试原单障碍，不转到其他测试通道。世界写入隔离副本：`height` 表示障碍**真实顶面**，箱体中心设为 height/2；原文件箱体中心 .03、厚 .10 时真实顶面只有 .08，不能将其误报为 10 cm。未改动原 SDF。
+`remaining_time_feasibility` 的 a/b 每格已有 100 次离线尝试，c 的目标是每格 10 次独立启动的 Gazebo 仿真，共 420 次。当前采样已停止，保存 64 次有效样本。图 c 使用各格已有有效样本计算观测通过率，标题注明每格样本数范围与总数，仅无观测的格子留灰；这张预览不代表完成每格十次采样。各格实际分母见 `analysis/paper_mechanisms/execution_source.csv` 的 `n` 列，逐轮原始结果见 `gazebo_grid/execution.csv`。
 
-受控显露释放前把障碍区域当平地，是人为打破地图保守性的压力干预，不能用于证明感知准确性或释放前安全。单障碍可由任一腿触发；记录 leg、观测摆动相位、原计划起止、地图发布和控制器提交时刻。低深度订阅优先及时触发，可能丢采样；分析使用真实时间戳和最大插值间隔，不填补长间断。
+三张子图与图 7 均使用 Viridis、0–100% 色标、方形单元格且不覆盖数字。图 7 表示完整剩余轨迹的名义几何无碰撞率；a 为规划门槛，b 为完整离线准入门槛，c 为真实整机通过事件。c 横轴为请求显露的剩余时间，真实提交时间另行记录，不能把请求时刻当作实际激活时刻。
 
-每轮保存 `.json/.csv`、`_wbc.csv`、`_gz_poses.csv`、`_reference.csv`、`.launch.log`、`.replans.json`、`.reveal.json`、`.protocol.json`、`.manifest.json`、`.world.sdf` 和隔离参数 profile。manifest 包含源文件、二进制、参数、世界 SHA256，跨版本不能合并成功率。`accepted=1` 的单腿准入日志不是整包激活，必须同时检查 `SWING_EVIDENCE` 和 `Swing replan applied`。
+## 图例与数据解释
 
-## 分析、绘图与回归
+- 图 6 每行是一组方法的 reference/actual：Nominal、HOCBF、HOCBF + tube。
+- 图 8b 箱体为四分位区间，橙线为中位数，须线按 1.5 IQR。黑点是须线之外的全部离群耗时样本；相近值原先会重叠，现仅在水平方向确定性错开，纵向耗时不变。逐点原值与偏移量保存在 `extended/runtime_outliers.csv`；虚线是 5 ms WBC 周期，不是已验证的实时保证。
+- 图 7 的几何通过率不等于整机稳定越障成功率。Gazebo 通过事件不要求此后持续稳定，后续跌倒与此前通过分别记录。
 
-```bash
-ros2 run fixed_touchdown_experience summarize_data.py "$EXP/data" \
-  --output "$EXP/data/analysis/my_run_audit.json"
-MPLCONFIGDIR=/tmp/fixed_touchdown_mpl ros2 run fixed_touchdown_experience plot_figures.py \
-  --mechanism "$EXP/data/my_mechanism" --trials "$EXP/data/my_hocbf.json" \
-  --output "$EXP/figure/my_figures"
+## MuJoCo 整机闭环校准
 
-build/ocs2_quadruped_controller/swing_replan_selfcheck
-build/ocs2_quadruped_controller/execution_contract_selfcheck
-build/ocs2_quadruped_controller/terrain_safety_corridor_selfcheck
-PYTHONDONTWRITEBYTECODE=1 python3 -m pytest -q -p no:cacheprovider \
-  src/quadruped_ros2_control/test/src/terrainSafetyCorridor_test/test
-```
+已获授权编译控制器和实验包，使用无渲染 MuJoCo 执行原 MPC/WBC、电机及接触动力学闭环。平地对照、独立障碍校准和历史 Gazebo 数据分开归档；物理失败及控制器停机都保留。接口、校准结果、协议差异和运行命令见 [MUJOCO_VALIDATION.md](MUJOCO_VALIDATION.md)。
 
-图件输出 PDF、SVG、600 dpi PNG 和图注。统一入口 `plot_figures.py` 接受 `--mechanism`、`--extended` 或两者。`--timing-trials` 可传入多轮单障碍 Gazebo 结果，`--execution-trials` 可传入名义、HOCBF 和完整方法三组轨迹。图 1 按高度输出，拒绝条件保留旧参考与障碍几何。触地分析用实测力传感器上升沿和计划转相时间，区分参考轨迹与障碍水平重叠的足端摆动和其余前进摆动。
-`data/good_data/algorithm_only` 与 `figure/good_data/algorithm_only` 仅备份合格的算法层证据，资格和来源见各目录说明。整机成功避障且同次摆动真实换轨未验收前，不放入整机 good_data。
+| 实验/图片 | 运行/绘图脚本 | 原始数据（相对当前批次） |
+|---|---|---|
+| 平地三种子对照 | `run_mujoco_sweep.py --flat-control --replicates 3` | `mujoco_flat_control/execution.csv`、`states/*.csv` |
+| 独立障碍历史条件校准 | `run_mujoco_sweep.py --calibration` | `mujoco_calibration/execution.csv`、`comparison.csv`、`states/*.csv` |
+| `calibration/mujoco_paired_calibration` | `plot_mujoco_calibration.py` | 两引擎的 `execution.csv`；条件/trial 对应，缺失种子元数据的旧记录不声称严格种子配对 |
+| `calibration/mujoco_closed_loop_traces` | 同上，固定 trial=0、350 ms 的平地/2/8/10 cm | 两个 MuJoCo 目录中 `state_file` 对应的机身 CSV |
 
-## 扩展实验
+统一重绘入口自动检测校准数据，额外输出上述 2 张图（PNG/SVG），主图仍是 21 张。图 c 的 Gazebo 分母保持独立；校准图不与其合并。
 
-`ros2 run fixed_touchdown_experience run_extended.py --data 新目录 --figure 新目录` 运行 2–12 cm Gazebo 路线和 5600 条离线扫描，并使用独立参考轨迹比较两种凸包基。每个扫描格使用同一组 100 次固定种子的起落点平移。剩余摆动时间为 50 至 350 ms，步长 50 ms。障碍高度为 2 至 16 cm，步长 2 cm。真实输入、鲁棒 HOCBF、净空、触地和扫描结果的位置与验收见本轮[实验记录](figure/protocol_20261121/README.md)。旧协议的记录见 [扩展实验历史](EXTENDED_EXPERIMENTS.md)。
+本次已完成 64 次 MuJoCo 障碍闭环及 3 次平地对照，事件一致 48/64。4/6 cm 与 Gazebo 通过率仍有差异，尚未满足替代校准条件，所以主图 c 保留原 Gazebo 64 次观测；不把两引擎混合，也未开展 420 次正式 MuJoCo 扫描。逐高度结果见 `mujoco_calibration/summary.csv` 和验证文档。
 
-## 2026-11-22 修订
+## fig6 同腿选样规则
 
-图件与诊断见 [本轮记录](figure/protocol_20261122/README.md)。`collect_timing.py --data 新目录` 串行运行 Gazebo，按 10、12、14 cm 各收集至少 100 个足端参考与障碍足印重叠的触地观测；保留失败轮次，按输入运行顺序选取前 100 个有效观测。图 2 仅使用这些观测，统计 ±15 ms，显示范围仍为 ±20 ms。该条件统计不代表整机越障成功率。
+`fig6_reference_execution` 三种配置均使用右前腿 RF。每轮只选转向结束后的前进阶段中，参考球心首次完整跨越障碍两侧、并计入19 mm足球半径的0.4 s摆动。选择依据为时间先后，不依据净空、误差或成败；缺少合格RF摆动时明确报错，不改用其他腿。三条曲线按各自起摆时刻对齐，保留原始物理时间，不拉伸时间轴。
 
-在线重规划与主规划器统一使用半段 Bernstein 导数界；候选 QP 提前保留激活不确定性导数余量。走廊采用摆动共享上限，另加 `corridorMaxHeight` 相对触地点的高度硬限制。CyberDog 配置的竖向搜索扩展为 0.12 m、控制点修正预算为 0.16 m、高度硬限制为 0.20 m、走廊细分数为 8、总轨迹速度上限为 3 m/s。跟踪收缩仍为 0.02 m，最短剩余时间仍为 0.12 s。离线和 Gazebo 均直接读取这份配置。
-
-图 7 使用 `audit_sweep_clearance.py` 核验完整剩余曲线。生产 MINVO 规划的中段跟踪认证仍保持原定义。更新源码在控制器提交与离线实例化后复用 `SwingCollisionCertifier`，把无法证明全程无碰撞的候选计为失败。已采集批次对应的库版本和待构建变更见本轮记录。
-
-`SWING_REPLAN_QP_DIAGNOSTICS=已存在的目录` 可导出每次候选 QP 的边界、分组不等式与求解状态，用于独立 LP 诊断。该开关只导出数据，不放宽任何约束。
-
-## 构建授权后的继续验证
-
-用户授权构建后，已构建控制器与实验包并验证全程碰撞提交检查。最新结果在 [状态拼接走廊实验记录](figure/protocol_20261122_matched/README.md)，中间仅加入提交检查的批次为 `data/protocol_20261122_certified`。各批次保留独立二进制哈希。
-
-`SwingOnlineReplanner::buildStateMatchedCorridor()` 复用现有 Hermite 拼接和走廊构造，围绕固定的实测状态 XY 选避障面；选面包含准入比例和激活不确定性预留，仍用原 Z 向 QP、原跟踪收缩及导数上限。控制器、机制试验和热力图调用同一入口。`swing_replan_selfcheck` 包含旧水平面拒绝、状态匹配面可接受且触地点不变的回归案例。
-
-隔离诊断可在 `run_experiment.py --reveal --truth-map` 后加 `--map-visible-from-start`，从启动起提供世界几何地图。此组明确标记为真值介入，不能报告为感知验证。默认实验继续使用感知地图。
+重绘源表为 `analysis/execution_source.csv`；选样时刻、腿、规则和统计值保存在 `analysis/execution_selection.csv`。当前每配置均为81个时刻，三种配置来自独立运行；同腿/同事件规则提高可比性，但不表示实际激活状态完全相同，也不构成配对消融。

@@ -51,6 +51,8 @@ namespace ocs2::legged_robot {
                                     scalar_t midHeight, scalar_t touchDownHeight,
                                     scalar_t touchDownVelocity);
 
+    // 总调度器：按步态生成完整摆动；已执行的摆动保持原参考，仅允许经准入的在线更新。
+    // 参考曲线、走廊和执行反馈通过独立不可变快照传递；规划快照不等于实际已激活快照。
     class SwingTrajectoryPlanner {
     public:
         struct Config {
@@ -102,6 +104,7 @@ namespace ocs2::legged_robot {
 
         // Contact-reference state (sphere centre minus footRadius*ez) at initTime. Needed by the
         // section 4.4 online replanning branch; an empty array skips it.
+        // 所有状态与样条使用同一个接触参考点；不能把球心位置直接当接触参考位置传给在线修正。
         using SwingFootState = feet_array_t<Eigen::Vector3d>;
 
         void updateTerrain(const ModeSchedule &modeSchedule,
@@ -153,6 +156,7 @@ namespace ocs2::legged_robot {
         // not the geometry the foot is currently flying through.
         const TerrainSafetyCorridor& getTerrainCorridor(size_t leg, scalar_t time) const;
 
+        // 一条摆动必须绑定自己的原起落足时间和走廊，不能按“最新规划”替代当前正在执行的条目。
         struct ExecutionSwing {
             BSpline reference;
             TerrainSafetyCorridor corridor;
@@ -237,6 +241,7 @@ namespace ocs2::legged_robot {
         TerrainMapTiming mapTiming_;
         std::shared_ptr<TerrainInterface> terrainInterface_;  // For adaptive swing height
         SwingOnlineReplanner replanner_;
+        // executionSwings_：规划候选；activeExecutionSwings_：控制端实际接受后的参考，两者可能不同。
         std::shared_ptr<const ExecutionSwings> executionSwings_;
         std::shared_ptr<const ExecutionSwings> activeExecutionSwings_;
         std::shared_ptr<const TerrainSnapshot> certificationTerrain_;

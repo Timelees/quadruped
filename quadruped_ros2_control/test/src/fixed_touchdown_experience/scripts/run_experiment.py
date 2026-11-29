@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# 文件功能：单轮独立障碍 Gazebo 实验入口，生成世界副本并统一速度、显露和安全模式参数。
+# 输入输出：输入 --output 前缀与高度等选项；调用 run_trial.py 保存 CSV、运行结果、manifest 和 protocol，默认不启动 RViz。
 """Reproduce the single-bar route. Run after sourcing ROS and this workspace."""
 import argparse
 import json
@@ -10,11 +12,13 @@ import re
 import xml.etree.ElementTree as ET
 
 
+# 函数功能：从当前脚本路径向上定位包含控制器源码的工作空间。
 def workspace():
     return next(p for p in Path(__file__).resolve().parents
                 if (p/'src/quadruped_ros2_control/controllers').is_dir())
 
 
+# 函数功能：解析单轮参数，生成隔离世界和启动命令，写入协议并调用底层 run_trial.py，返回其退出状态。
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--output', type=Path, required=True, help='New run stem; existing data cannot be overwritten')
@@ -59,6 +63,7 @@ def main():
     cmd=[sys.executable,str(source),'--scenario','obstacle','--domain',str(a.domain),
          '--x',str(a.spawn_x),'--yaw',str(a.spawn_yaw),'--output',str(a.output.resolve()),'--world',str(frozen.resolve()),'--obstacle-height',str(a.height),'--speed',str(a.speed/scale),
          '--sim-seconds',str(a.seconds),'--obstacle-passes',str(a.passes),'--safety-filter',a.safety,'--online-replan','on','--seed',str(a.seed)]
+    if a.passes>1:cmd+=['--stop-on-passive']
     if a.reveal:
         cmd+=['--controlled-reveal','--reveal-at-x',str(a.reveal_x),'--reveal-phase',str(a.reveal_phase),
               '--reveal-require-crossing','--controlled-map-source','world-truth' if a.truth_map else 'perception']

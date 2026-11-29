@@ -9,6 +9,7 @@ namespace {
 // A separating projection of (hull + sphere) and the entire downward prism.
 // Candidate axes include hull faces, prism faces, and edge cross products.
 // Failure to separate is UNKNOWN, never a collision assertion.
+// 找到分离轴才能证明“本段凸包+足球”与向下占据柱体分离；找不到分离轴只表示尚未证实。
 bool separated(const Eigen::MatrixXd& hull, const TerrainPrism& prism, double radius, double tolerance) {
     auto axisSeparates = [&](Eigen::Vector3d axis) {
         const double norm = axis.norm();
@@ -57,6 +58,8 @@ SwingCollisionCertifier::SwingCollisionCertifier(std::shared_ptr<TerrainInterfac
         throw std::invalid_argument("Invalid collision certificate configuration.");
     }
 }
+// 独立于 QP 的连续碰撞复核：凸包能分离则通过本段；否则找真实碰撞见证，仍不确定则二分。
+// 达到深度/段数预算或遇到未知地图时返回 Unknown，不把“没有检测到”当成“已证明安全”。
 CollisionCertificate SwingCollisionCertifier::check(const BSpline& spline, double radius) const {
     if (!std::isfinite(radius) || radius < 0) {
         throw std::invalid_argument("Invalid foot radius.");
@@ -83,6 +86,7 @@ CollisionCertificate SwingCollisionCertifier::check(const BSpline& spline, doubl
                 current.segment.start == trajectoryStart || current.segment.end == trajectoryEnd;
             Eigen::MatrixXd hull =
                 hullMap(current.segment, contactSegment ? HullBasis::Bezier : config_.basis) * controls;
+            // 输入是接触参考样条，检查前上移半径到球心，再对其凸包施加球半径膨胀。
             hull.col(2).array() += radius;  // stored spline is centre z minus foot radius
             const Eigen::Vector2d lo =
                 hull.leftCols(2).colwise().minCoeff().transpose() - Eigen::Vector2d::Constant(radius);
@@ -120,6 +124,7 @@ CollisionCertificate SwingCollisionCertifier::check(const BSpline& spline, doubl
                     return result;
                 }
             }
+            // 三个样本未穿透只能说明没有找到见证；连续区间仍需分离证明或进一步细分。
             if (current.depth == config_.maxDepth) {
                 unknown = true;
                 continue;

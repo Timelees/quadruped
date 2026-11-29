@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# 文件功能：准备并运行验收场景，核对控制器库与 ROS overlay，保留运行协议和结果。
+# 输入输出：输入世界、参考配置和命令行选项；生成场景副本及验收目录，可仅准备，不在脚本内构建。
 """Prepare/run the 2--10 cm, 0.25 m/s Gazebo acceptance route. Never builds."""
 import argparse
 import hashlib
@@ -12,6 +14,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 
+# 函数功能：复制并调整验收世界的障碍高度、速度和可选显露条件，返回世界路径及协议；保留源世界不变。
 def prepare(world, output, reference, reveal_height=None, reveal_phase=.10, real_time_factor=None,
             isolate_reveal=False):
     output.mkdir(parents=True, exist_ok=False)
@@ -68,6 +71,7 @@ def prepare(world, output, reference, reveal_height=None, reveal_phase=.10, real
     return destination, manifest
 
 
+# 函数功能：比较控制器源文件与已安装库时间，发现库过期时拒绝运行并提示显式构建。
 def require_fresh_library(ws):
     library = ws/'install/ocs2_quadruped_controller/lib/ocs2_quadruped_controller/libocs2_quadruped_controller.so'
     root = ws/'src/quadruped_ros2_control/controllers/ocs2_quadruped_controller'
@@ -81,6 +85,7 @@ def require_fresh_library(ws):
                                for p in sorted(sources)})
 
 
+# 函数功能：确认当前 ROS 环境能找到本工作空间已安装的控制器包，避免运行错误 overlay。
 def require_ros_overlay(ws):
     package = 'ocs2_quadruped_controller'
     marker = Path('share/ament_index/resource_index/packages')/package
@@ -91,6 +96,7 @@ def require_ros_overlay(ws):
                            'before --run. The active ROS package must match the audited library.')
 
 
+# 函数功能：准备验收世界与协议；显式要求运行时核对已安装库和 ROS 环境，再启动采集及审计。
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True)

@@ -6,6 +6,7 @@
 
 #include "StateEstimateBase.h"
 #include "ContactEstimator.h"
+#include <ocs2_mpc/MPC_MRT_Interface.h>
 
 #include <ocs2_centroidal_model/CentroidalModelPinocchioMapping.h>
 #include <ocs2_pinocchio_interface/PinocchioEndEffectorKinematics.h>
@@ -47,6 +48,7 @@ namespace ocs2::legged_robot
         void setReferenceManager(std::shared_ptr<SwitchedModelReferenceManager> reference_manager_ptr) {
             reference_manager_ptr_ = reference_manager_ptr;
         }
+        void setMpcMrtInterface(MPC_MRT_Interface* interface) { mpc_mrt_interface_=interface; }
 
     protected:
         nav_msgs::msg::Odometry getOdomMsg();
@@ -108,6 +110,8 @@ namespace ocs2::legged_robot
 
         // 步态相位信息获取
         std::shared_ptr<SwitchedModelReferenceManager> reference_manager_ptr_;
+        MPC_MRT_Interface* mpc_mrt_interface_=nullptr;
+        const ModeSchedule& executionModeSchedule() const;
 
         // 与 MPC/ModeSchedule 一致的控制时间（从 0 累加，避免使用 ROS 时间戳导致相位错位）
         scalar_t controller_time_ = 0.0;

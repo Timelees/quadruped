@@ -1,5 +1,8 @@
 # 三维地形安全走廊验证
 
+**当前论文场景：与 minvo_test 共用控制器完整摆动规划入口**。三种场景参考和优化轨迹均已核对一致，横轴范围/刻度同步。见 [最新说明](../minvo_test/SCENE_COMPARISON.md)；下文直接 QP 调用及独立横障参数为历史记录。
+
+
 P0/P1 在线重规划、HOCBF、误差管、接近模式及最新 Gazebo 记录，见工作区根目录 `log/p0_validation/README.md` 和 `QUICK_START.md`。下文的 `data/final`、`data/stability` 为原几何与关闭过滤器的基线，不能替代新版本回归。
 
 自动横障试验现从 `gazebo.launch.py` 默认原点出生，转向 −X 后接近 `x=-1.2` 的障碍；旧的 `x=-2` 出生、沿 +X 路线需显式传 `--x -2`。不传 `--obstacle-height` 使用原 world；显式 `.12` 生成顶部高程为 12 cm 的隔离副本。当前原 world 箱体中心为 z=3 cm、厚度为 10 cm，顶部实际为 8 cm，勿将箱体厚度当作地面以上高度。

@@ -522,6 +522,9 @@ void ElevationMapping::pointCloudCallback(sensor_msgs::msg::PointCloud2::ConstSh
     return;
   }
 
+  map_.addDepthVisibility(*pointCloud, sensorProcessor_->transformationSensorToMap_, robotPoseCovariance,
+                         sensorProcessor_->translationBaseToSensorInBaseFrame_.toImplementation().norm());
+
   if (publishPointCloud) {
     RCLCPP_DEBUG(nodeHandle_->get_logger(), "Publishing pcl.");
     // Publish elevation map.

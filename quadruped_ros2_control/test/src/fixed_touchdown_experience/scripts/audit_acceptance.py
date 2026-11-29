@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# 文件功能：审计 Gazebo 验收记录，分别检查轨迹、显露时序、执行误差和 QP 失败原因。
+# 输入输出：输入运行前缀及世界几何；输出独立诊断，规划准入、实际激活和整机通过分别统计。
 """Audit route completion, actual commit boundaries and independently observed foot geometry."""
 import argparse
 import csv
@@ -13,10 +15,12 @@ from scipy.interpolate import BSpline
 from scipy.optimize import linprog
 
 
+# 函数功能：将日志中的节点和控制点恢复为五次 SciPy B 样条。
 def spline(record):
     return BSpline(np.array(record['knots']), np.array(record['controls']), 5, extrapolate=False)
 
 
+# 函数功能：对真实足位姿差分并插值到控制器时刻，与估计足速交叉核对；结果属于近似诊断。
 def approximate_velocity_check(rows, ros_times, pose_times, feet, forward_times, legs, budget):
     """Compare estimator output to differentiated, clock-matched Gazebo poses."""
     if len(pose_times) < 4 or not forward_times or budget is None:
@@ -46,6 +50,7 @@ def approximate_velocity_check(rows, ros_times, pose_times, feet, forward_times,
                 note='Differentiated Gazebo poses are an approximate cross-check, not direct velocity measurements.')
 
 
+# 函数功能：按非均匀采样窗口的三角积分权重，对比位姿平均加速度与分段保持的 WBC 输入。
 def pose_acceleration_check(rows, ros_times, pose_times, feet, forward_times, legs, budget, max_period):
     """Compare the held WBC input to a weighted acceleration average from poses."""
     if len(pose_times) < 3 or len(rows) < 3 or not forward_times or budget is None:
@@ -92,6 +97,7 @@ def pose_acceleration_check(rows, ros_times, pose_times, feet, forward_times, le
                      'Interpretation assumes the pose and the start of the input hold share the recorded clock.')
 
 
+# 函数功能：在接触模式不变的相邻控制周期，对比预测力矩和下一次读取的施加力矩。
 def next_tick_torque_check(rows, times, ros_times, forward_times, period):
     if len(rows) < 2 or not forward_times or period <= 0.0 or 'predicted_torque_0' not in rows[0]:
         return None
@@ -115,6 +121,7 @@ def next_tick_torque_check(rows, times, ros_times, forward_times, period):
                      'state within one controller hold. This is a model diagnostic, not an actuator bound.')
 
 
+# 函数功能：逐节点区间细分 Bernstein 包络，检查球形足与地面、旋转障碍盒是否全程分离；未能证明时返回 False。
 def reference_proven_clear(reference, start, end, boxes, radius=.019):
     """Independent world check via Bernstein bounds on every knot interval."""
     boundaries = [start, *np.unique(reference.t[(reference.t > start) & (reference.t < end)]), end]
@@ -148,6 +155,7 @@ def reference_proven_clear(reference, start, end, boxes, radius=.019):
     return True
 
 
+# 函数功能：读取被拒绝 QP 的约束快照，区分单行不可能、工作集冲突与完整约束冲突。
 def rejected_qp_diagnosis(snapshot):
     if not snapshot.exists():
         return None
@@ -172,6 +180,7 @@ def rejected_qp_diagnosis(snapshot):
     matrix = np.asarray(coefficients).reshape(-1, len(limits))
     lower, upper = np.asarray(lower_bounds), np.asarray(upper_bounds)
 
+    # 函数功能：对所选约束行执行纯可行性 LP，忽略原 QP 目标，以诊断约束本身是否冲突。
     def check(mask):
         # qpOASES uses +/-1e20 to encode absent bounds. Ignore the objective:
         # feasibility of the exact saved inequalities separates model conflict
@@ -189,6 +198,7 @@ def rejected_qp_diagnosis(snapshot):
                 working_set_feasibility=check(np.asarray(working, dtype=bool)))
 
 
+# 函数功能：提取带完整地图时间戳的显露提交记录，兼容被并发日志打断的一种格式。
 def reveal_map_commit_time(log):
     number = r'([0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)'
     prefix = 'Swing reveal map committed controller_time='
@@ -203,11 +213,13 @@ def reveal_map_commit_time(log):
     return float(interrupted[1]) if interrupted else None
 
 
+# 函数功能：联合运行结果、日志、真值几何和 WBC 记录完成单轮审计，并返回诊断字典。
 def audit(prefix, geometry_module, world):
     route = json.loads(prefix.with_suffix('.json').read_text())
     log = prefix.with_suffix('.launch.log').read_text(errors='replace')
     footprints = geometry_module.world_boxes(prefix.with_suffix('.world.sdf'))
 
+    # 函数功能：在指定时间段密集采样参考足球与世界障碍净空，作为碰撞诊断而非连续证明。
     def reference_clearance(reference, start, end):
         points = reference(np.linspace(start, end, 2001)) + [0, 0, .019]
         return float(geometry_module.signed_clearance(points, footprints).min())
@@ -332,6 +344,7 @@ def audit(prefix, geometry_module, world):
                                 and float(row.get(sensor, 'nan')) < 1.0):
                             forward_no_contact_residuals.append(lower)
 
+    # 函数功能：汇总已筛选残差的样本数、最大值和超预算数量；无预算时不推断超界。
     def residual_summary(values):
         return dict(samples=len(values), budget_mps2=disturbance_budget, max_mps2=max(values, default=None),
                     above_budget=sum(r > disturbance_budget for r in values)
@@ -401,6 +414,7 @@ def audit(prefix, geometry_module, world):
     return result
 
 
+# 函数功能：解析待审计运行前缀，加载真实几何分析模块，逐轮审计并保存验收诊断。
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('data', type=Path)

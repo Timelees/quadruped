@@ -13,6 +13,7 @@ namespace ocs2::legged_robot {
 // All corridor planes use the SPHERE CENTRE in the map frame, a^T p <= b.
 // The controller's spline uses the foot contact reference: p_c = p_ref + r*e_z.
 enum class CorridorPlaneSource { FootObstacle, SearchBoundary, LowerLeg };
+// 两级边界：geometricOffset 是几何安全集，planningOffset 进一步预留跟踪误差；normal 为单位法向。
 struct CorridorHalfSpace {
     Eigen::Vector3d normal = Eigen::Vector3d::UnitZ();  // unit length
     double geometricOffset = 0.0;
@@ -21,12 +22,14 @@ struct CorridorHalfSpace {
     CorridorPlaneSource source = CorridorPlaneSource::FootObstacle;
 };
 
+// start/end 是原完整摆动的归一化相位；hullMapping 把整条样条控制点线性映射为本 cell 六个凸包点。
 struct CorridorPolytope {
     double start = 0.0, end = 0.0;  // normalized swing phase, closed interval
     std::vector<CorridorHalfSpace> halfSpaces;
     Eigen::MatrixXd hullMapping;  // six hull vertices from original spline controls
 };
 
+// 地图时间必须与控制器时钟一致；地图过期或动态地形增长会影响未来落足前的证书有效性。
 struct TerrainMapTiming {
     double stamp = std::numeric_limits<double>::quiet_NaN(); // controller time
     double validUntil = std::numeric_limits<double>::infinity();
@@ -56,6 +59,7 @@ struct CorridorConfig {
     double landingPositionWindow = 0.025;
 };
 
+// cells 只覆盖配置的非接触区间，approachCells 另用于落足接近；valid=false 不能作为执行安全依据。
 struct TerrainSafetyCorridor {
     std::vector<CorridorPolytope> cells;
     std::vector<CorridorPolytope> approachCells;  // execution only, target nonpenetration replaces clearance
@@ -101,6 +105,7 @@ void buildLandingCorridor(TerrainSafetyCorridor& corridor, const TerrainInterfac
 // Block control order [qx(0..N-1), qy(0..N-1), qz(0..N-1)], FOOT REFERENCE
 // coordinates. Includes the sphere-centre translation and numerical reserve.
 // A*q <= b is exactly a_r^T (G_i*q + r*e_z) <= b_plan-rho, for all six vertices.
+// 该结构仅表达几何线性不等式，不包含机器人动力学，也不保证后续 WBC 一定有解。
 struct CorridorLinearConstraints {
     Eigen::MatrixXd A;
     Eigen::VectorXd b;

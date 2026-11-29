@@ -142,6 +142,10 @@ add_executable(listener
   src/test.cpp
 )
 
+add_executable(depth_visibility_selfcheck test/depth_visibility_selfcheck.cpp)
+ament_target_dependencies(depth_visibility_selfcheck grid_map_core)
+target_link_libraries(depth_visibility_selfcheck ${PCL_LIBRARIES})
+
 ament_target_dependencies(${PROJECT_NAME}
   ${DEPENDENCIES}
 )

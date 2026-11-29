@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# 文件功能：汇总各次 Gazebo 启动的版本、结果、在线提交和执行残差诊断。
+# 输入输出：输入数据目录和 --output；逐轮保留控制器哈希，不将规划准入统计当作实际换轨次数。
 """Audit all launches without treating planning admission as physical activation."""
 import argparse
 from collections import Counter
@@ -10,10 +12,12 @@ from pathlib import Path
 import re
 
 
+# 函数功能：从存在指定字段的记录中提取有限浮点值，过滤 NaN 和无穷值。
 def finite(rows, field):
     return [float(r[field]) for r in rows if field in r and math.isfinite(float(r[field]))]
 
 
+# 函数功能：逐轮读取结果、日志和控制器记录，汇总版本、显露时序、实际提交及平均残差下界诊断。
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('data',type=Path);p.add_argument('--output',type=Path,required=True)

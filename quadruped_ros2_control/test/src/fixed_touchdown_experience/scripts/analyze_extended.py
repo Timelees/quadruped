@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# 文件功能：分析 Gazebo 导出的 WBC 模型，复算物理输入集合、HOCBF 残差及所选摆动。
+# 输入输出：输入扩展数据目录中的 wbc.jsonl、摆动与控制器记录；输出 selected_control.csv、input_slice.json、hocbf_planes.csv 等分析表。
 """Audit raw WBC matrices and project a real acceleration slice. Use system SciPy.
 Run with PYTHONNOUSERSITE=1 /usr/bin/python3; no controller parameters are tuned here.
 """
@@ -14,15 +16,20 @@ from scipy.optimize import linprog
 from scipy.spatial import ConvexHull
 
 
+# 函数功能：逐行读取 JSONL 快照，返回按原始顺序排列的记录列表。
 def load(path):return [json.loads(line) for line in path.read_text().splitlines()]
+# 函数功能：按首条记录的字段顺序写出非空分析表。
 def write_csv(path,rows):
     assert rows
     with path.open('w') as f:
         w=csv.DictWriter(f,fieldnames=list(rows[0]));w.writeheader();w.writerows(rows)
+# 函数功能：将快照中指定字段恢复为浮点 NumPy 数组。
 def arr(s,key):return np.array(s[key],dtype=float)
+# 函数功能：将指定快照字段恢复为一维浮点向量。
 def vec(s,key):return arr(s,key).reshape(-1)
 
 
+# 函数功能：由完整 WBC 快照构造指定腿的物理等式、不等式和足端加速度映射；保留接触力、力矩及修正储备。
 def physical(s,leg):
     q=vec(s,'q');base=vec(s,'baseline');n=len(q);nm=arr(s,'J').shape[1]
     E=arr(s,'E');e=vec(s,'e');D=arr(s,'D');d=vec(s,'d')
@@ -41,15 +48,18 @@ def physical(s,leg):
     return E,e,D,d,G[3*leg:3*leg+3],drift[3*leg:3*leg+3]
 
 
+# 函数功能：调用 HiGHS 求解给定等式和不等式约束下的线性规划，返回求解状态与完整变量见证。
 def lp(c,E,e,D,d):
     return linprog(c,A_ub=D,b_ub=d,A_eq=E,b_eq=e,bounds=[(None,None)]*len(c),method='highs',
                    options={'dual_feasibility_tolerance':1e-8,'primal_feasibility_tolerance':1e-8})
 
 
+# 函数功能：在实际 uy 固定的切片上自适应计算 ux/uz 可行域；每个投影顶点保留完整 WBC 可行见证。
 def polygon(E,e,D,d,G,drift):
     # Project into (ux,uz) at the ACTUAL uy; all returned vertices carry a full
     # feasible WBC witness. Adapt edges until every support gap is <=1e-6.
     points=[];witness=[]
+    # 函数功能：沿给定二维方向求可行域支持点，同时返回对应的完整 WBC 决策变量。
     def support(a):
         result=lp(-a@G[[0,2]],E,e,D,d)
         if not result.success:return None
@@ -72,9 +82,11 @@ def polygon(E,e,D,d,G,drift):
                 area=float(hull.volume),empty=False,support_converged=converged,tolerance=1e-6)
 
 
+# 函数功能：读取快照和归档配置，筛选转身后的前进样本，复算逐平面残差与输入集合并导出所选摆动。
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('directory',type=Path);a=p.parse_args();root=a.directory
     task=(root/'gazebo_pilot.task.info').read_text()
+    # 函数功能：从归档 task.info 读取唯一的指定数值配置，重复或缺失均触发断言。
     def setting(name):
         values=re.findall(r'^\s*'+re.escape(name)+r'\s+([+\-\d.eE]+)\b',task,re.M)
         assert len(values)==1,(name,values)

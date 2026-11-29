@@ -13,6 +13,8 @@
   <depend>grid_map_ros</depend>
   <depend>visualization_msgs</depend>
   <depend>eigen</depend>
+  <depend>yaml-cpp</depend>
+  <depend>minvo_test</depend>
   <exec_depend>rclpy</exec_depend>
   <exec_depend>control_input_msgs</exec_depend>
   <exec_depend>nav_msgs</exec_depend>

@@ -42,6 +42,9 @@ namespace ocs2::legged_robot
 
         setupLeggedInterface(); // 建立机器人模型接口
         setupMpc();             // 配置MPC求解器
+        if (!node_->has_parameter("synchronous_simulation_mpc"))
+            node_->declare_parameter<bool>("synchronous_simulation_mpc", false);
+        synchronous_simulation_mpc_ = node_->get_parameter("synchronous_simulation_mpc").as_bool();
         setupMrt();             // 设置实时接口
 
         // 初始化运动学工具
@@ -142,6 +145,13 @@ namespace ocs2::legged_robot
         target_manager_->update(observation_);
         // Update the current state of the system
         mpc_mrt_interface_->setCurrentObservation(observation_);
+        // Test-only scheduling: preserve the configured MPC rate in simulation time.
+        if (synchronous_simulation_mpc_ && mpc_running_ &&
+            observation_.time + 1e-9 >= next_simulation_mpc_time_) {
+            advance_mpc_();
+            next_simulation_mpc_time_ = observation_.time +
+                1.0 / legged_interface_->mpcSettings().mpcDesiredFrequency_;
+        }
     }
 
     void CtrlComponent::init()
@@ -160,7 +170,8 @@ namespace ocs2::legged_robot
             while (!mpc_mrt_interface_->initialPolicyReceived())
             {
                 mpc_mrt_interface_->advanceMpc();
-                rclcpp::WallRate(legged_interface_->mpcSettings().mrtDesiredFrequency_).sleep();
+                if (!synchronous_simulation_mpc_)
+                    rclcpp::WallRate(legged_interface_->mpcSettings().mrtDesiredFrequency_).sleep();
             }
             RCLCPP_INFO(node_->get_logger(), "Initial policy has been received.");
 
@@ -250,6 +261,52 @@ namespace ocs2::legged_robot
         mpc_mrt_interface_->initRollout(&legged_interface_->getRollout());
         mpc_timer_.reset();
 
+        advance_mpc_ = [&] {
+            if (mpc_running_)
+            {
+                mpc_timer_.startTimer();
+                mpc_mrt_interface_->advanceMpc();
+                mpc_timer_.endTimer();
+                if (enable_perceptive_) {
+                    SystemObservation plannedObservation;
+                    plannedObservation.time = mpc_->getSolverPtr()->getFinalTime() - mpc_->getTimeHorizon();
+                    footPlacementVisualizationPtr_->update(plannedObservation);
+                    // 走廊由参考管理器在上一轮规划中产出，这里只做发布。
+                    std_msgs::msg::Header corridorHeader;
+                    corridorHeader.frame_id = "odom";
+                    const auto& planner = dynamic_cast<PerceptiveLeggedReferenceManager&>(
+                        *legged_interface_->getReferenceManagerPtr())
+                                          .getSwingTrajectoryPlanner();
+                    if (swingReferencePublisher_->get_subscription_count() > 0) {
+                        std_msgs::msg::Float64MultiArray reference;
+                        // Sample on the MPC thread, which owns the planner. Each row:
+                        // [observation time, LF p/v, RF p/v, LH p/v, RH p/v].
+                        // Cover a complete .4 s trot swing plus policy delivery.
+                        // A .2 s preview delays a crossing-based reveal trigger.
+                        for (int sample = 0; sample <= 50; ++sample) {
+                            const double t = plannedObservation.time + .01 * sample;
+                            reference.data.push_back(t);
+                            for (size_t leg = 0; leg < 4; ++leg) {
+                                const auto p = planner->getPositionConstraint(leg, t);
+                                const auto v = planner->getVelocityConstraint(leg, t);
+                                reference.data.insert(reference.data.end(), p.data(), p.data() + 3);
+                                reference.data.insert(reference.data.end(), v.data(), v.data() + 3);
+                            }
+                        }
+                        swingReferencePublisher_->publish(reference);
+                    }
+                    const auto corridors = planner->getTerrainCorridors();
+                    terrainCorridorVisualizationPtr_->update(
+                        std::vector<TerrainSafetyCorridor>(corridors.begin(), corridors.end()),
+                        corridorHeader);
+                }
+            }
+        };
+        if (synchronous_simulation_mpc_) {
+            RCLCPP_INFO(node_->get_logger(), "MRT initialized. Test-only synchronous simulation MPC enabled.");
+            return;
+        }
+
         controller_running_ = true;
         mpc_thread_ = std::thread([&]
                                   {
@@ -260,45 +317,7 @@ namespace ocs2::legged_robot
                     executeAndSleep(
                         [&]
                         {
-                            if (mpc_running_)
-                            {
-                                mpc_timer_.startTimer();
-                                mpc_mrt_interface_->advanceMpc();
-                                mpc_timer_.endTimer();
-                                if (enable_perceptive_) {
-                                    SystemObservation plannedObservation;
-                                    plannedObservation.time = mpc_->getSolverPtr()->getFinalTime() - mpc_->getTimeHorizon();
-                                    footPlacementVisualizationPtr_->update(plannedObservation);
-                                    // 走廊由参考管理器在上一轮规划中产出，这里只做发布。
-                                    std_msgs::msg::Header corridorHeader;
-                                    corridorHeader.frame_id = "odom";
-                                    const auto& planner = dynamic_cast<PerceptiveLeggedReferenceManager&>(
-                                        *legged_interface_->getReferenceManagerPtr())
-                                                          .getSwingTrajectoryPlanner();
-                                    if (swingReferencePublisher_->get_subscription_count() > 0) {
-                                        std_msgs::msg::Float64MultiArray reference;
-                                        // Sample on the MPC thread, which owns the planner. Each row:
-                                        // [observation time, LF p/v, RF p/v, LH p/v, RH p/v].
-                                        // Cover a complete .4 s trot swing plus policy delivery.
-                                        // A .2 s preview delays a crossing-based reveal trigger.
-                                        for (int sample = 0; sample <= 50; ++sample) {
-                                            const double t = plannedObservation.time + .01 * sample;
-                                            reference.data.push_back(t);
-                                            for (size_t leg = 0; leg < 4; ++leg) {
-                                                const auto p = planner->getPositionConstraint(leg, t);
-                                                const auto v = planner->getVelocityConstraint(leg, t);
-                                                reference.data.insert(reference.data.end(), p.data(), p.data() + 3);
-                                                reference.data.insert(reference.data.end(), v.data(), v.data() + 3);
-                                            }
-                                        }
-                                        swingReferencePublisher_->publish(reference);
-                                    }
-                                    const auto corridors = planner->getTerrainCorridors();
-                                    terrainCorridorVisualizationPtr_->update(
-                                        std::vector<TerrainSafetyCorridor>(corridors.begin(), corridors.end()),
-                                        corridorHeader);
-                                }
-                            }
+                            advance_mpc_();
                         },
                         legged_interface_->mpcSettings().mpcDesiredFrequency_);
                 }

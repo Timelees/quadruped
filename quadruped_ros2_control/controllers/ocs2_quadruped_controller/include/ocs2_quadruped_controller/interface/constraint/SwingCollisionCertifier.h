@@ -4,11 +4,13 @@
 
 namespace ocs2::legged_robot {
 
+// 三值结果：ProvenSafe=全部区间被证明分离；CollisionDetected=找到穿透见证；Unknown=证据不足。
 enum class CollisionStatus { ProvenSafe, CollisionDetected, Unknown };
 struct CollisionCertificate {
     CollisionStatus status = CollisionStatus::Unknown;
     int checkedSegments = 0;
     int subdivisions = 0;
+    // witnessTime 仅在找到碰撞见证时有诊断意义，时间单位继承输入样条的节点。
     double witnessTime = 0.0;
 };
 struct CollisionCheckConfig {

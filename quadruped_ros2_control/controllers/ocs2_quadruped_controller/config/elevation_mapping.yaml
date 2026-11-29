@@ -93,6 +93,11 @@ elevation_mapping:
     increase_height_alpha: 0.0        # 当新观测高度高于当前地图高度时，增加高度的权重，alpha越大越倾向于增加高度
 
     enable_visibility_cleanup: true       # 开关可见性清理
+    # The current absolute orientation covariance erodes the observed frusta;
+    # keep this optional path disabled until usable coverage is validated.
+    depth_visibility_enabled: false
+    depth_visibility_near: 0.05
+    depth_visibility_error: 0.001
     enable_continuous_cleanup: false      # 每来一帧点云先 clear map，再只保留最新观测
     
     num_callback_threads: 2 # 处理点云回调的线程数

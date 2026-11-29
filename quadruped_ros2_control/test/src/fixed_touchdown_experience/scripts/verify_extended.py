@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# 文件功能：核对扩展实验的完整网格、样条基变换、终端保持、全曲线审计及输入投影见证。
+# 输入输出：输入扩展目录；输出 independent_verification.json；复核不产生新的整机实验。
 """Independent source-data checks for the extended figure set."""
 import argparse
 import csv
@@ -11,6 +13,7 @@ import numpy as np
 from plot_figures import evaluate
 
 
+# 函数功能：检查 5600 条配对扫描、两种基函数及接受曲线，核对独立审计哈希与投影见证，写入复核报告。
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('directory',type=Path);a=p.parse_args();root=a.directory
     trials=list(csv.DictReader((root/'sweep/trials.csv').open()));assert len(trials)==5600

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# 文件功能：在 RViz 回放已记录的离线换轨轨迹，展示障碍、足球和新旧参考。
+# 输入输出：输入 --events 机制事件文件；发布 Marker 可视化，不产生 Gazebo 整机执行证据。
 """Animate a recorded offline mechanism event in RViz, without rerunning the solver."""
 import argparse
 import json
@@ -12,6 +14,7 @@ import numpy as np
 from scipy.interpolate import BSpline
 
 
+# 函数功能：按高度及索引选择记录的离线事件，检查数据标签，防止将实际执行数据误标为离线回放。
 def load_event(path, height, index):
     with Path(path).open() as stream:
         events = [json.loads(line) for line in stream if line.strip()]
@@ -30,12 +33,14 @@ def load_event(path, height, index):
     return event
 
 
+# 函数功能：在激活前求旧参考、激活后求新参考，返回回放时刻的足端位置。
 def sample(event, timestamp):
     key = 'new' if timestamp >= event['now'] else 'old'
     value = event[key]
     return BSpline(value['knots'], value['controls'], 5)(timestamp)
 
 
+# 函数功能：选择离线记录，初始化 ROS 标记发布与回放定时器，可选启动 RViz 并在退出时清理。
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--events', type=Path, required=True, help='mechanism_events.jsonl from the experiment')
@@ -82,6 +87,7 @@ def main():
     period = (event['end']-event['start'])/args.speed + 2.0
     node.get_logger().info(f'OFFLINE REPLAY: {args.events}, height={args.height:g}, event={args.index}; Ctrl+C stops')
 
+    # 函数功能：根据回放时钟更新时间、轨迹与足球标记并发布，可按配置循环回放。
     def publish():
         elapsed = time.monotonic()-started
         if args.cycles and elapsed >= args.cycles*period:
@@ -89,6 +95,7 @@ def main():
         t = min(event['end'], event['start'] + (elapsed % period)*args.speed)
         markers = []
 
+        # 函数功能：构造指定命名空间、类型和颜色的基础 RViz Marker。
         def marker(name, kind, color):
             m = Marker()
             m.header.frame_id = 'map'
@@ -102,6 +109,7 @@ def main():
             markers.append(m)
             return m
 
+        # 函数功能：将点列转换为轨迹线标记，按配置显示实线或分段虚线。
         def line(name, points, color, dashed=False):
             m = marker(name, Marker.LINE_LIST if dashed else Marker.LINE_STRIP, color)
             m.scale.x = .0015

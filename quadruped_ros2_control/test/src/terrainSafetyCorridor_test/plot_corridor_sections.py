@@ -5,6 +5,7 @@ Displayed coordinates are CONTACT REFERENCES (sphere centre minus foot radius). 
 not just centre-versus-height. Corridors apply only to exported non-contact cells.
 """
 import argparse
+import json
 from pathlib import Path
 import shutil
 import sys
@@ -16,7 +17,7 @@ from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 
 SCENES = ('flat', 'bar', 'pillars', 'stairs')
-COLORS = dict(ref='#C74343', opt='#267699', geom_lower='#D18A28',
+COLORS = dict(ref='#ec2634', opt='#267699', geom_lower='#D18A28',
               geom_upper='#72777D', plan_lower='#008C33', plan_upper='#8064A2',
               sides='#58A9B6')
 
@@ -133,13 +134,17 @@ def plot_scene(data, output, name, *, require_schema=True, audit_tools=None):
     axs[0].stairs(ground['z'], edges, baseline=-.01, fill=True, color='#B5B6B8', alpha=.8, zorder=1)
     for ax, refx, optx in [(axs[0], trajectory['ref_x'], trajectory['opt_x']),
                            (axs[1], trajectory['phase'], trajectory['phase'])]:
-        ax.plot(refx, trajectory['ref_z'], color=COLORS['ref'], ls='--', lw=1.6, zorder=7)
+        ax.plot(refx, trajectory['ref_z'], color=COLORS['ref'], ls='--', lw=1.8, zorder=7)
         ax.plot(optx, trajectory['opt_z'], color=COLORS['opt'], lw=1.8, zorder=6)
         if 'ref_clearance' in trajectory.dtype.names:
             collision = np.flatnonzero(trajectory['ref_clearance'] < -1e-8)[::35]
             ax.scatter(refx[collision], trajectory['ref_z'][collision], marker='x', s=18, color=COLORS['ref'], zorder=7)
         ax.set(ylim=(-.01, zmax), ylabel='Foot reference height (m)')
         ax.grid(alpha=.12)
+    step = .05 if xmax - xmin < .4 else .1
+    ticks = np.arange(np.ceil(xmin / step), np.floor(xmax / step) + 1) * step
+    axs[0].set_xticks(ticks)
+    (output / f'corridor_constraint_{name}.viewport.json').write_text(json.dumps(dict(xlim=[xmin, xmax], xticks=ticks.tolist()), indent=2))
     axs[0].set(xlim=(xmin, xmax), xlabel='Forward position x (m)', title=f'{name.capitalize()}: terrain and XZ section')
     axs[1].set(xlim=(0, len(stems)), xlabel='Swing index + normalized phase', title='Assigned cell bounds versus swing phase')
     for swing, (start, end) in enumerate(intervals):

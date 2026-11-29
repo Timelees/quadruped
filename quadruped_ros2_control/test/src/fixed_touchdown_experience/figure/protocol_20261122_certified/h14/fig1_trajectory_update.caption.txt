@@ -1,1 +1,0 @@
-Offline production algorithm. Panel a shows the full reference and obstacle; b magnifies the activation point. Both splines share the same scheduled touchdown. Shading shows the 20 mm planning allowance only in the certified noncontact interval.

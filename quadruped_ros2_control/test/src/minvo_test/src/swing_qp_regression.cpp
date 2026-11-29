@@ -11,6 +11,7 @@
 #include <ocs2_quadruped_controller/interface/constraint/SwingTrajectoryPlanner.h>
 #include <ocs2_quadruped_controller/perceptive/interface/PerceptiveLeggedReferenceManager.h>
 #include <ocs2_quadruped_controller/perceptive/interface/ConvexRegionSelector.h>
+#include <ocs2_quadruped_controller/control/SupportRecovery.h>
 
 using namespace ocs2::legged_robot;
 
@@ -296,6 +297,39 @@ void checkExecutingSwing() {
     require(terrain->heightQueries == queries, "Historical swing triggered terrain optimization.");
 }
 
+void checkRejectedContactRecovery() {
+    SwingTrajectoryPlanner::Config config;
+    config.useTerrainPlanning=true;config.terrainQpConfig.safetyCorridorEnabled=true;
+    config.terrainQpConfig.verbose=false;
+    SwingTrajectoryPlanner planner(config,4);
+    planner.setTerrainInterface(std::make_shared<Terrain>());
+    planner.setMapTiming({0.,3.});
+    ocs2::ModeSchedule swing({1.,1.4},{15,7,15}),stand({1.,1.4},{15,15,15});
+    feet_array_t<ocs2::scalar_array_t> heights;heights.fill({0.,0.,0.});
+    feet_array_t<std::vector<Eigen::Vector3d>> positions;
+    positions.fill(std::vector<Eigen::Vector3d>(3,Eigen::Vector3d::Zero()));
+    planner.updateTerrain(swing,heights,heights,positions,positions,.8,1.8);
+    auto active=std::make_shared<SwingTrajectoryPlanner::ExecutionSwings>(*planner.executionSwings());
+    require(!(*active)[0].empty(),"Missing execution continuity fixture.");
+    (*active)[0][0].corridor.valid=false; // uncertified execution still owns its touchdown
+    planner.setActiveExecutionSwings(active);
+    const auto reference=(*active)[0][0].reference;
+    // A rejected speculative hold must not erase the active reference when
+    // the following solve restores its executing contact schedule.
+    planner.updateTerrain(stand,heights,heights,positions,positions,.99,1.8);
+    require(!preservesExecutingReferences(*active,*planner.executionSwings(),1.05),
+            "An omitted executing reference passed the MRT continuity gate.");
+    planner.updateTerrain(swing,heights,heights,positions,positions,1.05,1.8);
+    const auto restored=planner.executionSwings();
+    require(preservesExecutingReferences(*active,*restored,1.05),
+            "Rejected hold erased an airborne swing from the execution snapshot.");
+    require((restored->at(0).front().reference.getPosition(1.2)-reference.getPosition(1.2)).norm()<1e-12,
+            "Execution restoration changed the frozen reference.");
+    planner.updateTerrain(stand,heights,heights,positions,positions,1.41,1.8);
+    require(preservesExecutingReferences(*active,*planner.executionSwings(),1.41),
+            "Completed swing unnecessarily blocked a later policy.");
+}
+
 void checkTerrainFallback() {
     class UnavailableTerrain final : public TerrainInterface {
     public:
@@ -307,8 +341,30 @@ void checkTerrainFallback() {
     SwingTrajectoryPlanner::Config config;
     config.useTerrainPlanning = true;
     config.terrainQpConfig.checkReference = false;
+    config.terrainQpConfig.enableShinSweepConstraint = true;
     SwingTrajectoryPlanner planner(config, 4);
     planner.setTerrainInterface(std::make_shared<UnavailableTerrain>());
+    {
+        BSpline stationary(5);
+        stationary.setKnots(stationary.generateKnots(6,1.,1.3));
+        stationary.setControlPoints(Eigen::VectorXd::Zero(6),Eigen::VectorXd::Zero(6),
+                                   Eigen::VectorXd::Constant(6,.1));
+        SwingTrajectoryPlanner::ExecutionSwing swing{stationary,{},1.,1.3};
+        planner.setLegClearance([](size_t,double,const Eigen::Vector3d&) {
+            return LegClearanceResult(std::numeric_limits<double>::infinity(),false);
+        });
+        require(!planner.hasKnownSwingFailure(0,swing),"Unknown coverage was treated as a known collision.");
+        planner.setLegClearance([](size_t,double,const Eigen::Vector3d&) {
+            return LegClearanceResult(-.002,false);
+        });
+        require(planner.hasKnownSwingFailure(0,swing),"Unknown coverage hid a known calf collision.");
+        planner.setLegClearance([](size_t,double,const Eigen::Vector3d&) {
+            return LegClearanceResult(-std::numeric_limits<double>::infinity());
+        });
+        require(planner.hasKnownSwingFailure(0,swing),"Failed swing IK was admitted.");
+        planner.setLegClearance({});
+        require(planner.hasKnownSwingFailure(0,swing),"Missing required calf checker admitted a recovery swing.");
+    }
     ocs2::ModeSchedule schedule;
     schedule.eventTimes = {1.0, 1.3};
     schedule.modeSequence = {15, 0, 15};
@@ -335,6 +391,38 @@ void checkTerrainFallback() {
     }
 }
 
+// Height interpolation may be unavailable beside an observed thin bar. Even
+// when whole-leg IK rejects the QP, retain that observation in the nominal guide.
+void checkObservedNominalHeight() {
+    class ObservedBar final : public TerrainInterface {
+    public:
+        double getHeight(double,double) const override { throw TerrainUnavailable("interpolation gap"); }
+        std::vector<TerrainPrism> getPrisms(const Eigen::Vector2d&,const Eigen::Vector2d&) const override {
+            return {{{-2,-2},{2,2},0.},{{.10,-.3},{.13,.3},.12}};
+        }
+    };
+    SwingTrajectoryPlanner::Config config;
+    config.useTerrainPlanning=true;config.terrainQpConfig.verbose=false;
+    SwingTrajectoryPlanner planner(config,4);
+    planner.setTerrainInterface(std::make_shared<ObservedBar>());
+    planner.setLegClearance([](size_t,double,const Eigen::Vector3d&) {
+        return LegClearanceResult(-std::numeric_limits<double>::infinity());
+    });
+    ocs2::ModeSchedule schedule;
+    schedule.eventTimes={1.,1.4};schedule.modeSequence={15,0,15};
+    feet_array_t<ocs2::scalar_array_t> heights;heights.fill({0.,0.,0.});
+    feet_array_t<std::vector<Eigen::Vector3d>> starts,ends;
+    starts.fill(std::vector<Eigen::Vector3d>(3,Eigen::Vector3d::Zero()));
+    ends.fill(std::vector<Eigen::Vector3d>(3,Eigen::Vector3d(.24,0,0)));
+    planner.updateTerrain(schedule,heights,heights,starts,ends,.95,1.4);
+    require(planner.getPositionConstraint(0,1.2).z()>.12+config.footRadius,
+        "Observed bar was lost from the nominal guide when point interpolation failed.");
+    for (double time:{std::nextafter(1.,1.4),std::nextafter(1.4,1.)}) {
+        require(planner.getVelocityConstraint(0,time).norm()<1e-8,
+            "Observed nominal guide changed fixed contact velocity.");
+    }
+}
+
 // Fixed endpoint violations cannot be repaired by the height QP. They must
 // trigger fallback rather than being silently removed from collision checks.
 void checkWorkspaceBoundaryQpFeasibility() {
@@ -354,14 +442,14 @@ void checkWorkspaceBoundaryQpFeasibility() {
 
     const auto refSpline = createSwingHeightBSpline(0.0, 0.3, 0.0, 0.05, 0.085, 0.0, -0.05);
 
-    const Eigen::Vector3d liftOff(0.1, 0.0, -0.001);  // ~1mm below ground (sim settling)
+    const Eigen::Vector3d liftOff(0.1, 0.0, -0.006);  // outside the 5 mm support/map residual tolerance
     const Eigen::Vector3d touchDown(0.2, 0.0, 0.0);
 
     // Workspace that constrains z at each control point phase — the endpoint
     // phases map B.row to fixed boundary control points, reproducing free_norm=0.
     auto workspace = SwingTrajectoryQpOptimizer::HeightBounds(
         [](double /*t*/, const Eigen::Vector3d& /*pos*/) -> Eigen::Vector2d {
-            return {-0.005, 0.3};  // lower bound slightly above the -0.001 lift-off z
+            return {-0.01, 0.3};  // terrain, rather than this workspace bound, must reject the penetration
         });
 
     auto result = optimizer.optimizeSwingTrajectory(refSpline, 0.0, 0.3, liftOff, touchDown, workspace);
@@ -373,8 +461,222 @@ void checkWorkspaceBoundaryQpFeasibility() {
     require(result.solved, "Feasible contact endpoints were rejected.");
 }
 
+// A nominal apex can be unreachable without making the fixed contact window
+// infeasible. Shape fidelity must not override the actual whole-leg workspace.
+void checkUnreachableNominalPeak() {
+    auto terrain=std::make_shared<Terrain>();
+    SwingTrajectoryQpConfig config;
+    config.calfLength=0.;config.verbose=false;
+    config.checkReference=false;config.verifyOutput=false;
+    const double start=2.,end=2.4,ceiling=.12;
+    auto reference=createSwingHeightBSpline(start,end,0.,0.,.18,0.,0.);
+    const auto controls=reference.getControlPoints();
+    const Eigen::VectorXd progress=(Eigen::VectorXd(7)<<0,0,0,.5,1,1,1).finished();
+    reference.setControlPoints(.20*progress,Eigen::VectorXd::Zero(7),controls.col(2));
+    const auto workspace=[&](double,const Eigen::Vector3d&) -> Eigen::Vector2d { return {0.,ceiling}; };
+    const auto leg=[&](double,const Eigen::Vector3d& point) -> LegClearanceResult {
+        return point.z()<=ceiling ? std::numeric_limits<double>::infinity():
+            -std::numeric_limits<double>::infinity();
+    };
+    const auto result=SwingTrajectoryQpOptimizer(config,terrain).optimizeSwingTrajectory(
+        reference,start,end,{0,0,0},{.20,0,0},workspace,{},leg);
+    require(result.valid(),"Unreachable nominal apex prevented a feasible lower fixed-XY arc.");
+    for (double time:{start,end}) {
+        require((result.bspline->getPosition(time)-reference.getPosition(time)).norm()<1e-9,
+            "Apex correction changed the fixed contact position.");
+        require((result.bspline->getVelocity(time)-reference.getVelocity(time)).norm()<1e-8,
+            "Apex correction changed the fixed contact velocity.");
+        require((result.bspline->getAcceleration(time)-reference.getAcceleration(time)).norm()<1e-6,
+            "Apex correction changed the fixed contact acceleration.");
+    }
+    for (int i=0;i<=400;++i) {
+        const double time=start+(end-start)*i/400.;
+        const auto point=result.bspline->getPosition(time);
+        require(point.z()<=ceiling+1e-3 && point.z()>=-1e-6,"Apex correction left the physical height interval.");
+        require((point-reference.getPosition(time)).head<2>().norm()<1e-9,"Apex correction changed horizontal timing.");
+    }
+}
+
+// An obstacle at the next toe-off: a height ceiling makes the prescribed
+// horizontal timing infeasible, while the same fixed swing window admits a
+// delayed horizontal transfer. Check the production solver against actual boxes.
+void checkCloseObstacleProgress() {
+    class CloseBar final : public TerrainInterface {
+    public:
+        double x;
+        bool unavailableHeight;
+        explicit CloseBar(double x,bool unavailableHeight=false):x(x),unavailableHeight(unavailableHeight) {}
+        double getHeight(double a,double) const override {
+            if (unavailableHeight && a>=x && a<=x+.03)
+                throw TerrainUnavailable("Observed bar has incomplete point interpolation support.");
+            return a>=x && a<=x+.03 ? .12:0.;
+        }
+        std::vector<TerrainPrism> getPrisms(const Eigen::Vector2d&,const Eigen::Vector2d&) const override {
+            return {{{-2,-2},{2,2},0.},{{x,-.3},{x+.03,.3},.12}};
+        }
+    };
+    std::vector<Eigen::Vector4d> cases;
+    for (double bar:{.025,.035,.175}) for (double ceiling:{.215,.18,.155})
+        cases.emplace_back(bar,ceiling,0.,0.);
+    // The folded leg's upper workspace moves with horizontal progress. A
+    // rejected sample's vertical section must not freeze its old XY in the
+    // next joint solve. Exercise the same -infinity IK signal as production.
+    cases.emplace_back(.035,.145,.6,0.);
+    cases.emplace_back(.035,.18,-1.,0.);
+    cases.emplace_back(.035,.125,1.5,0.);  // A folded leg can need a small transverse displacement.
+    // The collision map observes the bar even when point interpolation cannot
+    // answer its height. That must still admit internal timing optimization.
+    cases.emplace_back(.035,.155,0.,1.);
+    for (const auto& test:cases) {
+        const double bar=test.x(),ceiling=test.y(),slope=test.z();
+        const bool lateralCase=slope>1.;
+        auto terrain=std::make_shared<CloseBar>(bar,test.w()>0.);
+        SwingTrajectoryQpConfig config;
+        config.safetyCorridorEnabled=true;
+        config.checkReference=false;config.verifyOutput=false;
+        config.groundClearance=.035;config.calfLength=0.;
+        config.maxVelocity=3.;config.maxCorrection=.2;
+        config.corridorConfig.contactPhase=.25;
+        config.corridorConfig.verticalExtent=.16;
+        config.corridorConfig.maxHeight=.25;
+        config.verbose=true;
+        SwingTrajectoryQpOptimizer optimizer(config,terrain);
+        const double start=2.,end=2.4;
+        auto reference=createSwingHeightBSpline(start,end,0.,0.,.20,0.,0.);
+        auto controls=reference.getControlPoints();
+        const Eigen::VectorXd progress=(Eigen::VectorXd(7)<<0,0,0,.5,1,1,1).finished();
+        reference.setControlPoints(.24*progress,Eigen::VectorXd::Zero(7),controls.col(2));
+        const auto workspace=[&](double time,const Eigen::Vector3d& point) -> Eigen::Vector2d {
+            const double phase=(time-start)/(end-start);
+            const double nominal=.24*phase*phase*phase*(10.+phase*(-15.+6.*phase));
+            return {0.,ceiling+(lateralCase ? slope*point.y():std::max(0.,slope)*(nominal-point.x()))};
+        };
+        const auto leg=slope==0. ? SwingTrajectoryQpOptimizer::CollisionClearance{} :
+            SwingTrajectoryQpOptimizer::CollisionClearance([&](double time,const Eigen::Vector3d& point) {
+                if (slope<0.) {
+                    const double s=std::clamp(std::min(time-start,end-time)/(.25*(end-start)),0.,1.);
+                    const double reserve=.02*s*s*s*(10.+s*(-15.+6.*s));
+                    auto foot=point;foot.z()+=config.footRadius;
+                    const double calf=capsuleTerrainSignedClearance(
+                        {{{bar,-.3},{bar+.03,.3},.12}},foot,foot+Eigen::Vector3d(-.10,0,.12),.0185+reserve);
+                    return LegClearanceResult(std::min(calf,workspace(time,point)[1]-point.z()));
+                }
+                const auto limits=workspace(time,point);
+                return LegClearanceResult(point.z()>=limits[0]-1e-7 && point.z()<=limits[1]+1e-7 ?
+                    std::numeric_limits<double>::infinity():-std::numeric_limits<double>::infinity());
+            });
+        const auto result=optimizer.optimizeSwingTrajectory(reference,start,end,{0,0,0},{.24,0,0},
+            workspace,{},leg);
+        require(result.valid(),("Close 12 cm bar has no fixed-touchdown progress solution: bar="+
+            std::to_string(bar)+" ceiling="+std::to_string(ceiling)+" slope="+std::to_string(slope)).c_str());
+        require(result.startTime==start && result.endTime==end,"Progress optimization changed touchdown time.");
+        const auto& curve=*result.bspline;
+        for (double t:{start,end}) {
+            require((curve.getPosition(t)-reference.getPosition(t)).norm()<1e-9,"Progress changed endpoint position.");
+            require((curve.getVelocity(t)-reference.getVelocity(t)).norm()<1e-8,"Progress changed endpoint velocity.");
+            require((curve.getAcceleration(t)-reference.getAcceleration(t)).norm()<1e-6,"Progress changed endpoint acceleration.");
+        }
+        double previous=-1.;
+        const auto prisms=terrain->getPrisms({-1,-1},{1,1});
+        for (int i=0;i<=3000;++i) {
+            const double t=start+(end-start)*i/3000.;
+            auto point=curve.getPosition(t);
+            require(point.x()>=-config.trackingMargin-1e-8 && point.x()<=.24+1e-8 &&
+                std::abs(point.y())<=(lateralCase ? config.trackingMargin+1e-8:1e-8),
+                "Progress left its bounded staging path.");
+            if (i>1500) require(point.x()>=previous-1e-8,"Progress reversed during transfer/descent.");
+            previous=point.x();
+            require(point.z()<=workspace(t,point)[1]+1e-3,"Progress exceeded the IK height ceiling.");
+            point.z()+=config.footRadius;
+            require(capsuleTerrainClearance(prisms,point,point,config.footRadius)>=-1e-6,
+                    "Progress solution collides with the foot sphere.");
+            if (slope<0.) require(capsuleTerrainClearance({{{bar,-.3},{bar+.03,.3},.12}},point,
+                point+Eigen::Vector3d(-.10,0,.12),.0185)>=-1e-5,"Progress solution collides with the trailing calf.");
+        }
+    }
+}
+
+// An undefined/flat local clearance tangent must not suppress the rest of
+// the curve's violated samples. A later height cut can also repair the earlier
+// flat sample after nonlinear verification, with the same endpoint contract.
+void checkDegenerateClearanceSample() {
+    class FlatTerrain final : public TerrainInterface {
+    public:
+        double getHeight(double,double) const override { return 0.; }
+        std::vector<TerrainPrism> getPrisms(const Eigen::Vector2d&,const Eigen::Vector2d&) const override {
+            return {{{-2,-2},{2,2},0.}};
+        }
+    };
+    SwingTrajectoryQpConfig config;
+    config.safetyCorridorEnabled=true;config.checkReference=false;config.verifyOutput=false;
+    config.verbose=false;config.calfLength=0.;config.jerkSmoothnessWeight=0.;config.maxVelocity=3.;config.maxCorrection=.2;
+    config.corridorConfig.verticalExtent=.20;config.corridorConfig.maxHeight=.30;
+    auto terrain=std::make_shared<FlatTerrain>();
+    SwingTrajectoryQpOptimizer optimizer(config,terrain);
+    const double start=2.,end=2.8;
+    const auto reference=createSwingHeightBSpline(start,end,0.,0.,.085,0.,0.);
+    const auto clearance=[&](double time,const Eigen::Vector3d& point) -> LegClearanceResult {
+        const double phase=(time-start)/(end-start);
+        if (phase>=.32 && phase<=.33) return point.z()<.121 ? -.005:.005;
+        if (phase>=.45 && phase<=.55) return point.z()-.16;
+        return 1.;
+    };
+    const auto result=optimizer.optimizeSwingTrajectory(reference,start,end,{0,0,0},{0,0,0},{},{},clearance);
+    require(result.valid(),"Flat early calf tangent suppressed later repairable clearance cuts.");
+    for (int i=0;i<=40;++i) {
+        const double time=start+(end-start)*i/40.;
+        require(clearance(time,result.bspline->getPosition(time)).distance>=-1e-4,
+                "Degenerate-tangent recovery bypassed nonlinear clearance verification.");
+    }
+    for (double time:{start,end}) {
+        require((result.bspline->getPosition(time)-reference.getPosition(time)).norm()<1e-9 &&
+                (result.bspline->getVelocity(time)-reference.getVelocity(time)).norm()<1e-8 &&
+                (result.bspline->getAcceleration(time)-reference.getAcceleration(time)).norm()<1e-6,
+                "Degenerate-tangent recovery changed fixed boundary p/v/a.");
+    }
+}
+
+// Fixed p/v/a at an unreachable contact cannot be repaired by any
+// interior timing. Detect it before terrain QPs and nonlinear IK samples.
+void checkUnreachablePrescribedContact() {
+    struct Floor final : TerrainInterface {
+        double getHeight(double,double) const override { return 0.; }
+        std::vector<TerrainPrism> getPrisms(const Eigen::Vector2d&,const Eigen::Vector2d&) const override {
+            return {{{-2.,-2.},{2.,2.},0.}};
+        }
+    };
+    SwingTrajectoryQpConfig config;
+    config.safetyCorridorEnabled=true;config.checkReference=false;config.verifyOutput=false;
+    auto floor=std::make_shared<Floor>();
+    SwingTrajectoryQpOptimizer optimizer(config,floor);
+    const double start=2.,end=2.4;
+    auto reference=createSwingHeightBSpline(start,end,0.,0.,.085,0.,0.);
+    const auto controls=reference.getControlPoints();
+    const Eigen::VectorXd progress=(Eigen::VectorXd(7)<<0,0,0,.5,1,1,1).finished();
+    reference.setControlPoints(.24*progress,Eigen::VectorXd::Zero(7),controls.col(2));
+    for (bool invalidStart:{false,true}) {
+        int interiorQueries=0;
+        const auto clearance=[&](double time,const Eigen::Vector3d&) -> LegClearanceResult {
+            if (std::abs(time-(invalidStart ? start:end))<1e-10)
+                return -std::numeric_limits<double>::infinity();
+            if (time>start+1e-10 && time<end-1e-10) ++interiorQueries;
+            return std::numeric_limits<double>::infinity();
+        };
+        const auto result=optimizer.optimizeSwingTrajectory(reference,start,end,{0,0,0},{.24,0,0},{},{},clearance);
+        require(!result.valid() && !result.footFeasibleFallback,
+            "Unreachable contact acquired an executable whole-leg continuation.");
+        require(interiorQueries==0,"Unreachable prescribed contact still ran interior IK/QP refinement.");
+        require(result.startTime==start && result.endTime==end,"Boundary rejection lost the fixed swing window.");
+    }
+}
+
 int main(int argc, char** argv) {
     try {
+        if (argc == 2 && std::string(argv[1]) == "--progress-only") {
+            checkCloseObstacleProgress();
+            std::cout << "Close obstacle progress checks passed.\n";
+            return 0;
+        }
         if (argc == 2 && std::string(argv[1]) == "--nominal-only") {
             checkTerrainCommitOrder();
             checkDerivatives();
@@ -385,13 +687,18 @@ int main(int argc, char** argv) {
             return 0;
         }
         if (argc == 2 && std::string(argv[1]) == "--continuity-only") {
-            checkNominalExecutingSwing();checkMovingTerrainFilter();checkExecutingSwing();
+            checkNominalExecutingSwing();checkMovingTerrainFilter();checkExecutingSwing();checkRejectedContactRecovery();
             std::cout << "Swing continuity checks passed.\n";
             return 0;
         }
-        checkWorkspaceSeed();checkTerrainCommitOrder();checkDerivatives();checkPlannerSwitch();checkExecutingSwing();
+        checkDegenerateClearanceSample();
+        checkRejectedContactRecovery();
+        checkUnreachablePrescribedContact();
+        checkWorkspaceSeed();checkTerrainCommitOrder();checkDerivatives();checkPlannerSwitch();checkExecutingSwing();checkObservedNominalHeight();
         checkTerrainFallback();
         checkWorkspaceBoundaryQpFeasibility();
+        checkUnreachableNominalPeak();
+        checkCloseObstacleProgress();
         std::cout << "Swing integration checks passed.\n";
     } catch(const std::exception& e) { std::cerr<<e.what()<<'\n';return 1; }
 }

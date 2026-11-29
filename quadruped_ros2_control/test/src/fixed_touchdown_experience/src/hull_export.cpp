@@ -1,3 +1,5 @@
+// 文件功能：导出同一物理样条分段的 Bernstein 与 MINVO 控制点，供公平凸包比较和独立复核。
+// 输入输出：参数 ACCEPTED_JSONL OUTPUT_JSONL 或 --reference OUTPUT_JSONL；逐段输出节点区间、两种控制点及原曲线。
 // Export exact production hulls of every admitted replay candidate, without
 // changing its curve or choosing a shape to obtain an attractive comparison.
 #include <boost/property_tree/json_parser.hpp>
@@ -9,6 +11,7 @@
 #include "ocs2_quadruped_controller/interface/constraint/PolynomialHull.h"
 using namespace ocs2::legged_robot;
 #include "ocs2_quadruped_controller/interface/constraint/SwingTrajectoryPlanner.h"
+// 函数功能：按行输出命名的 JSON 矩阵字段，保持控制点坐标与精度。
 void matrix(std::ostream &f, const char *name, const Eigen::MatrixXd &m)
 {
     f << ",\"" << name << "\":[";
@@ -21,6 +24,7 @@ void matrix(std::ostream &f, const char *name, const Eigen::MatrixXd &m)
     }
     f << ']';
 }
+// 函数功能：按参数生成固定参考或读取接受轨迹，逐物理分段映射两种凸包并写出 JSONL；已有输出时拒绝覆盖。
 int main(int argc, char **argv)
 {
     if (argc == 3 && std::string(argv[1]) == "--reference")

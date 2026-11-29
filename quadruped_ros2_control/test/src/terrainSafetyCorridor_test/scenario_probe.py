@@ -10,7 +10,9 @@ import csv
 import copy
 import json
 import math
+import signal
 import statistics
+import subprocess
 import time
 from pathlib import Path
 
@@ -50,7 +52,9 @@ def main():
     p.add_argument('--known-course-bars', type=json.loads)
     p.add_argument('--reveal-require-crossing', action='store_true')
     p.add_argument('--obstacle-passes', type=int, default=1, help='Number of alternating single-obstacle crossings')
+    p.add_argument('--obstacle-lane-hold', action='store_true', help='Use the existing heading/lane feedback on a long obstacle route')
     p.add_argument('--hold-seconds', type=float, default=3.)
+    p.add_argument('--keep-open', action='store_true', help='Pause physics at completion instead of requesting passive')
     p.add_argument('--wall-seconds', type=float, default=600)
     p.add_argument('--target', type=float, help='Base target: stairs x=4.95, platform y=4.0; obstacle uses the far side')
     p.add_argument('--record-gz-poses', action='store_true')
@@ -177,6 +181,7 @@ def main():
         nx, ny = round(info.length_x/resolution), round(info.length_y/resolution)
         data = m.data[m.layers.index('elevation_certified')]
         dense = m.data[m.layers.index('elevation')]
+        visibility = m.data[m.layers.index('elevation_visibility_upper')] if 'elevation_visibility_upper' in m.layers else None
         column_major = data.layout.dim[0].label == 'column_index'
         # Fixed spatial decimation (10 cm), including unknown samples.
         stride = max(1, round(.1/resolution))
@@ -187,13 +192,18 @@ def main():
                 py = info.pose.position.y+info.length_y/2-(j+.5)*resolution
                 # Retain full 2 cm coverage near the thin obstacle and the four bars.
                 near_obstacle = abs(px+1.2) < .15 and abs(py) < .65
+                # Retain cell resolution around the four feet on ordinary
+                # obstacle routes too; 10 cm decimation can miss a 3 cm bar.
+                near_obstacle |= (args.scenario == 'obstacle' and latest is not None and
+                                  abs(px-latest[1]) < .65 and abs(py-latest[2]) < .4)
                 near_lane = any(abs(px-centre) < .15 for centre in centres) and abs(py+3) < .85
                 if not (near_obstacle or near_lane) and (i%stride or j%stride): continue
                 bi,bj = (i+m.outer_start_index)%nx,(j+m.inner_start_index)%ny
                 index = bi+nx*bj if column_major else bj+ny*bi
                 x = info.pose.position.x+info.length_x/2-(i+.5)*resolution
                 y = info.pose.position.y+info.length_y/2-(j+.5)*resolution
-                certified_samples.append([stamp,x,y,data.data[index],dense.data[index]])
+                certified_samples.append([stamp,x,y,data.data[index],dense.data[index],
+                    visibility.data[index] if visibility is not None else float('nan')])
     node.create_subscription(PlanarTerrain, '/planar_terrain', certified_map, qos_profile_sensor_data)
     if args.controlled_reveal:
         from controlled_terrain import swing_spans_bar
@@ -353,9 +363,10 @@ def main():
                 remaining = direction * (target - (x if longitudinal else y))
                 # Keep the approach above the controller's low-speed drift; stop at the target.
                 msg.ly = min(args.speed, max(.25, remaining*2)) if remaining >= .025 else 0.
-                msg.rx = 0. if args.scenario == 'obstacle' else -clamp(.6*angle(heading-yaw), .15)
+                open_loop_obstacle = args.scenario == 'obstacle' and not args.obstacle_lane_hold
+                msg.rx = 0. if open_loop_obstacle else -clamp(.6*angle(heading-yaw), .15)
                 # Small cross-track correction, using the existing body-frame velocity input.
-                msg.lx = 0. if args.scenario == 'obstacle' else clamp((direction*(y-args.lane_y) if longitudinal else x)*(.7 if longitudinal else -.7), .15)
+                msg.lx = 0. if open_loop_obstacle else clamp((direction*(y-args.lane_y) if longitudinal else x)*(.7 if longitudinal else -.7), .15)
                 if args.scenario == 'lateral':
                     remaining = args.lateral_direction * (target-y)
                     msg.lx = -args.lateral_direction * args.speed if remaining >= .025 else 0.
@@ -420,21 +431,33 @@ def main():
         result = 'probe_error'
         raise
     finally:
+        # A supervising driver may request stop after this probe has already
+        # finished. Let raw-data flushing complete without a second interrupt.
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
         # Stop native callbacks before freezing CSV data and before interpreter
         # shutdown; otherwise Gazebo's transport thread can outlive Python.
         if transport is not None and args.record_gz_poses:
             transport.unsubscribe('/world/stair10cm/dynamic_pose/info')
         msg = Inputs()
         msg.command = 1
-        if rclpy.ok():
-            pub.publish(msg)
+        if args.keep_open:
+            subprocess.run(['gz', 'service', '-s', '/world/stair10cm/control',
+                            '--reqtype', 'gz.msgs.WorldControl', '--reptype', 'gz.msgs.Boolean',
+                            '--timeout', '2000', '--req', 'pause: true'], check=True, timeout=5)
+        # Publish completion before requesting passive: the supervisor must
+        # distinguish this deliberate cleanup from a controller failure.
         args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.with_suffix('.probe_completed.json').write_text(
+            json.dumps(dict(result=result, cleanup_command=None if args.keep_open else 1,
+                            paused=args.keep_open)) + '\n')
+        if rclpy.ok() and not args.keep_open:
+            pub.publish(msg)
         args.output.with_suffix('.reveal.json').write_text(json.dumps(reveal_events, indent=2)+'\n')
         header = ['sim_time','x','y','z','roll','pitch','yaw','vx','vy','vz','wx','wy','wz','phase']
         with args.output.with_suffix('.csv').open('w') as f:
             writer = csv.writer(f); writer.writerow(header); writer.writerows(rows)
         with args.output.with_suffix('.certified_map.csv').open('w') as f:
-            writer = csv.writer(f);writer.writerow(['ros_time','x','y','certified_height_m','dense_height_m']);writer.writerows(certified_samples)
+            writer = csv.writer(f);writer.writerow(['ros_time','x','y','certified_height_m','dense_height_m','visibility_upper_m']);writer.writerows(certified_samples)
         with args.output.with_name(args.output.stem+'_estimate.csv').open('w') as f:
             writer = csv.writer(f); writer.writerow(['ros_time','x','y','z','qx','qy','qz','qw']); writer.writerows(estimates)
         with args.output.with_name(args.output.stem+'_map.csv').open('w') as f:
@@ -466,6 +489,12 @@ def main():
             names += [f'desired_momentum_{axis}' for axis in ['vx','vy','vz','wx','wy','wz']]
             names += [f'desired_base_{axis}' for axis in ['x','y','z','yaw','pitch','roll']]
             names += [f'{kind}_com_{axis}' for kind in ['measured','desired'] for axis in 'xyz']
+        if wbc and len(wbc[0]) >= 252:
+            names += [f'{kind}_joint_{i}' for kind in ['desired','measured'] for i in range(12)]
+        if wbc and len(wbc[0]) >= 276:
+            names += [f'command_joint_{quantity}_{i}' for quantity in ['position','velocity'] for i in range(12)]
+        if wbc and len(wbc[0]) >= 312:
+            names += [f'model_{quantity}_{i}' for quantity in ['q','v'] for i in range(18)]
         with args.output.with_name(args.output.stem+'_wbc.csv').open('w') as f:
             writer = csv.writer(f); writer.writerow(names); writer.writerows(wbc)
         with args.output.with_name(args.output.stem+'_reference.csv').open('w') as f:
@@ -484,6 +513,7 @@ def main():
                 writer.writerow(['sim_time','id','name','parent_frame','x','y','z','qx','qy','qz','qw'])
                 writer.writerows(gz_poses)
         summary = dict(result=result, scenario=args.scenario, speed_normalized=args.speed,
+                       obstacle_lane_hold=args.obstacle_lane_hold,
                        obstacle_direction=obstacle_direction, completed_obstacle_passes=completed_passes,
                        wall_seconds=time.monotonic()-start_wall, samples=len(rows), wbc_samples=len(wbc),
                        final=latest, counts=counts,

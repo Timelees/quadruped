@@ -51,7 +51,9 @@ def main():
         m.id = 0
         m.type = Marker.TEXT_VIEW_FACING
         m.pose.orientation.w = 1.
-        pose = manifest['trial.obstacle']['pose']
+        obstacle = manifest.get('trial.obstacle')
+        spawn = manifest.get('trial.spawn', {})
+        pose = obstacle['pose'] if obstacle else [spawn.get('x', 0.), spawn.get('y', 0.)]
         m.pose.position.x, m.pose.position.y, m.pose.position.z = pose[0], pose[1], .65
         m.scale.z = .045
         m.color.r, m.color.g, m.color.b, m.color.a = .05, .05, .05, 1.

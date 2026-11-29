@@ -33,7 +33,7 @@ def box_overlap_depth(a, ra, ha, b, rb, hb):
     return float(depth)
 
 
-def analyze(trial, description, include_stairs=False):
+def analyze(trial, description, include_stairs=False, stair_entry_crossings=False):
     prefix = trial.with_suffix('')
     properties = {p.get('name'): float(p.get('value')) for p in
                   ET.parse(description/'xacro/const.xacro').getroot()
@@ -110,10 +110,14 @@ def analyze(trial, description, include_stairs=False):
                     if leg in previous:
                         old_time, old_foot = previous[leg]
                         a, b = r.T @ (old_foot-p), r.T @ (foot-p)
-                        if a[0]*b[0] < 0:
-                            fraction = -a[0]/(b[0]-a[0])
+                        stair_entry = stair_entry_crossings and name.startswith('stair_')
+                        plane_x = -h[0] if stair_entry else 0.
+                        crossed = a[0] < plane_x <= b[0] if stair_entry else a[0]*b[0] < 0
+                        if crossed:
+                            fraction = (plane_x-a[0])/(b[0]-a[0])
                             crossing = a+fraction*(b-a)
-                            if abs(crossing[1]) < h[1]-.019:
+                            above_step = not stair_entry or (b[0] > a[0] and crossing[2] >= h[2]+.019-.001)
+                            if abs(crossing[1]) < h[1]-.019 and above_step:
                                 item['crossings'].append(dict(time=old_time+fraction*(stamp-old_time),
                                                              direction=int(np.sign(b[0]-a[0]))))
                 previous[leg] = stamp, foot
@@ -121,6 +125,9 @@ def analyze(trial, description, include_stairs=False):
         raise ValueError('No complete four-leg Gazebo pose frames; use updated scenario_probe.py')
     result = dict(definition='Sampled URDF calf box OBB SAT and knee rubber sphere vs selected obstacle boxes; '
                              'model-relative poses composed with robot pose; crossing requires foot inside bar span',
+                  crossing_reference=('positive stair entry face with foot sphere bottom at/above tread '
+                                      '(1 mm tolerance); bar centre faces unchanged'
+                                      if stair_entry_crossings else 'box centre faces'),
                   complete_frames=complete_frames, missing_frames=missing_frames, obstacles=stats)
     trial.with_suffix('.calf_geometry.json').write_text(json.dumps(result, indent=2)+'\n')
     return result
@@ -132,9 +139,13 @@ def main():
     parser.add_argument('--description', type=Path, default=Path(__file__).resolve().parents[3]/
                         'descriptions/cyberdog_description')
     parser.add_argument('--include-stairs', action='store_true', help='Also audit stair riser/tread boxes')
+    parser.add_argument('--stair-entry-crossings', action='store_true',
+                        help='Count +X stair entry crossings above each tread; retain bar centre crossings')
     args = parser.parse_args()
+    if args.stair_entry_crossings and not args.include_stairs:
+        parser.error('--stair-entry-crossings requires --include-stairs')
     for trial in args.trials:
-        result = analyze(trial, args.description, args.include_stairs)
+        result = analyze(trial, args.description, args.include_stairs, args.stair_entry_crossings)
         print(trial, json.dumps(result['obstacles']))
 
 

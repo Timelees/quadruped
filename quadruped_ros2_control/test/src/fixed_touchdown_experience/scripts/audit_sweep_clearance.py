@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# 文件功能：独立复核扫描中完整剩余轨迹的连续几何安全性，使用自适应 Bernstein 包络。
+# 输入输出：输入 sweep/ 的 trials.csv、accepted.jsonl 和 hulls_instantiated.jsonl；输出 full_clearance.csv 与汇总，未知结果不计安全。
 """Audit the ENTIRE remaining curve using adaptive Bernstein enclosures.
 
 This is independent verification, not a replacement planner. Positive sampled
@@ -15,6 +17,7 @@ from pathlib import Path
 import numpy as np
 
 
+# 函数功能：按节点区间恢复五次 Bernstein 控制点，并用额外采样核对恢复误差。
 def spline_segments(spline,evaluate,start,end):
     """Recover exact degree-five Bernstein pieces, with independent residuals."""
     u=np.linspace(0,1,6)
@@ -30,6 +33,7 @@ def spline_segments(spline,evaluate,start,end):
     return result
 
 
+# 函数功能：用 de Casteljau 算法在参数中点精确二分 Bernstein 曲线，返回左右两组控制点。
 def bisect(controls):
     level=np.asarray(controls,dtype=float)
     left=[level[0]];right=[level[-1]]
@@ -39,6 +43,7 @@ def bisect(controls):
     return np.array(left),np.array(right[::-1])
 
 
+# 函数功能：递归检查完整区间的包围盒与球膨胀障碍及地面是否分离；返回 safe、collision 或 unknown，并保留碰撞见证。
 def audit(segments,height,centre=.15,radius=.019,tolerance=1e-9,max_depth=20):
     pending=[(np.asarray(s['bernstein']),float(s['start']),float(s['end']),0) for s in segments]
     checked=0;unresolved=False
@@ -69,6 +74,7 @@ def audit(segments,height,centre=.15,radius=.019,tolerance=1e-9,max_depth=20):
     return dict(status='unknown' if unresolved else 'safe',witness_s='',witness_clearance_m='',checked=checked)
 
 
+# 函数功能：逐条复核已实例化轨迹，再与全部尝试合并；拒绝项仍保留在统计分母中，输出审计表与源文件哈希。
 def audit_sweep(sweep,output=None):
     output=output or sweep
     output.mkdir(parents=True,exist_ok=True)
@@ -106,6 +112,7 @@ def audit_sweep(sweep,output=None):
     return summary
 
 
+# 函数功能：解析扫描目录与可选输出目录，执行完整剩余曲线独立审计并打印汇总。
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('sweep',type=Path)

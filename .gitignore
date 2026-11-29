@@ -1,0 +1,7 @@
+# 本地实验数据与绘图结果，不纳入版本管理。
+/quadruped_ros2_control/test/src/fixed_touchdown_experience/data/
+/quadruped_ros2_control/test/src/fixed_touchdown_experience/figure/
+/quadruped_ros2_control/test/src/minvo_test/data/
+/quadruped_ros2_control/test/src/minvo_test/result/
+/quadruped_ros2_control/test/src/terrainSafetyCorridor_test/data/
+/quadruped_ros2_control/test/src/terrainSafetyCorridor_test/figures/

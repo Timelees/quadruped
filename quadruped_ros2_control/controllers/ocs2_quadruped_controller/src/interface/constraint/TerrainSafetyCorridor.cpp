@@ -6,8 +6,11 @@
 #include <cmath>
 #include <limits>
 
+// 将连续障碍几何转为分段凸多面体：每个 cell 用一组球心半空间 a^T*p_c<=b 表示。
+// 先按足球/地图误差膨胀障碍，再扣跟踪误差与数值余量；未知地形不能获得有效证书。
 namespace ocs2::legged_robot {
 namespace {
+// 合并同来源同法向的平面时取更紧边界，避免落足接触特例放松其他障碍的约束。
 void addPlane(CorridorPolytope& cell, const Eigen::Vector3d& normal, double bound,
               double trackingMargin, CorridorPlaneSource source = CorridorPlaneSource::FootObstacle) {
     for (auto& plane : cell.halfSpaces) {
@@ -52,6 +55,8 @@ std::vector<PolynomialSegment> pieces(const BSpline& spline, double start, doubl
 }
 }  // namespace
 
+// 构建流程：归一化曲线精确细分 → 一次查询占据柱体 → 逐 cell 选分离面 → 收紧规划平面。
+// 输入必须为 [0,1] 五次样条；选面依据既定 XY 轨迹，不是三维避障路径搜索。
 static TerrainSafetyCorridor buildCorridor(const TerrainInterface& terrain, const BSpline& reference,
                                            const CorridorConfig& config, int subdivisionsPerSpan, HullBasis basis,
                                            double start, double end, double touchdownWindow,
@@ -78,6 +83,7 @@ static TerrainSafetyCorridor buildCorridor(const TerrainInterface& terrain, cons
     corridor.footRadius = config.footRadius;
     corridor.numericalMargin = config.numericalMargin;
     corridor.mapTiming = map;
+    // 地图误差还随“地图时间戳到落足时刻”的时间增长；地图有效期不足则直接拒绝认证。
     corridor.mapHeightMargin = config.heightError;
     if (touchdownTime > map.validUntil || (!std::isfinite(map.stamp) && config.terrainRiseRate > 0.0)) {
         corridor.failureReason = "Terrain snapshot cannot certify the touchdown time.";
@@ -126,6 +132,7 @@ static TerrainSafetyCorridor buildCorridor(const TerrainInterface& terrain, cons
             queryLo = queryLo.cwiseMin(lo);
             queryHi = queryHi.cwiseMax(hi);
         }
+        // 查询区域需要包含膨胀量，否则区域外的障碍膨胀后可能侵入走廊却未被查到。
         const double dilation = config.footRadius + config.mapMargin;
         const Eigen::Vector2d padding = Eigen::Vector2d::Constant(dilation);
         // One immutable occupied-prism snapshot per swing. Neighboring cells
@@ -188,6 +195,8 @@ static TerrainSafetyCorridor buildCorridor(const TerrainInterface& terrain, cons
                 const Eigen::Vector2d inflatedHi = prism.maxXY + Eigen::Vector2d::Constant(dilation);
                 // Try lateral/longitudinal separation of the ENTIRE fixed XY
                 // hull. Choose the largest gap, never an individually safe vertex.
+                // 默认从障碍上方分离；只有整个固定 XY 凸包都能从侧面通过，才改用水平分离面。
+                // 不能仅凭某一个顶点在障碍侧面就认定整段轨迹可侧向避开。
                 Eigen::Vector3d normal = -Eigen::Vector3d::UnitZ();
                 double bound = -(prism.height + dilation + corridor.mapHeightMargin) - config.geometricClearance;
                 double bestGap = config.trackingMargin + config.numericalMargin + config.horizontalSeparationReserve;
@@ -209,6 +218,7 @@ static TerrainSafetyCorridor buildCorridor(const TerrainInterface& terrain, cons
                         }
                     }
                 }
+                // 未知柱体若无法通过已知 XY 边界排除，记录未知并否决证书；已知障碍行仍可供降级优化使用。
                 if (std::isnan(prism.height) && normal.z() < -0.5) {
                     corridor.hasUnknownTerrain = true;
                     corridor.failureReason = "Swing tube intersects unobserved terrain column.";
@@ -241,6 +251,7 @@ static TerrainSafetyCorridor buildCorridor(const TerrainInterface& terrain, cons
                 if (plane.normal.z() < -0.5) bottom = std::max(bottom, -bound);
                 if (plane.normal.z() > 0.5) top = std::min(top, bound);
             }
+            // 本算法已确保 XY 种子满足水平面，剩余 Z 上下界没有交集时，该 cell 就不可行。
             if (bottom >= top) {
                 corridor.failureReason = "Empty planning cell at phase " + std::to_string(cell.start);
                 corridor.cells.clear();
@@ -276,6 +287,7 @@ TerrainSafetyCorridor buildTerrainSafetyCorridor(const TerrainInterface& terrain
         start, end, 0.0, map, touchdownTime);
 }
 
+// 落足接近段单独构建：允许接触目标支撑面，仍保留不穿透约束；不放松其他障碍的净空。
 void buildLandingCorridor(TerrainSafetyCorridor& corridor, const TerrainInterface& terrain,
                           const BSpline& reference, const CorridorConfig& config,
                           double swingStart, double swingEnd, double positionWindow) {
@@ -304,6 +316,8 @@ void buildLandingCorridor(TerrainSafetyCorridor& corridor, const TerrainInterfac
     corridor.approachCells = std::move(approach.cells);
 }
 
+// 由每个 cell 的六个凸包顶点展开全部线性约束；变量顺序为 [qx; qy; qz]。
+// 右端减去 normal.z()*r，将球心平面换算到接触参考控制点坐标，再扣数值及基变换余量。
 CorridorLinearConstraints corridorControlPointConstraints(const TerrainSafetyCorridor& corridor,
                                                          bool allowIncompleteCoverage) {
     if ((!corridor.valid && !(allowIncompleteCoverage && corridor.hasUnknownTerrain)) || corridor.cells.empty()) {

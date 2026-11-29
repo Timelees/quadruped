@@ -1,5 +1,4 @@
-# Metres; z is snapped to the local support plane. Normal Cyberdog swing reference.
-# Rise 0.10 m: gazebo.launch.py default stair10cm.sdf; tread depth 0.15 m.
+# Shared paper fixture: corridor bar uses single.yaml. Units: metres/seconds.
 frame: odom
 foot_radius: 0.019
 map:
@@ -12,9 +11,9 @@ map:
   resolution: 0.005
 reference:
   swing_height: 0.085
-  swing_time_scale: 0.2
-  lift_off_velocity: 0.04
-  touch_down_velocity: -0.04
+  swing_time_scale: 0.25
+  lift_off_velocity: 0.1
+  touch_down_velocity: -0.03
 optimizer:
   samples: 60
   control_points: 15
@@ -39,40 +38,52 @@ obstacles:
 crossing_bands: []
 swings:
 - start:
-  - 0.095
+  - 0.085
   - 0.1
   - 0
   goal:
-  - 0.245
+  - 0.225
   - 0.1
   - 0
-  duration: 0.3
+  duration: 0.4
 - start:
-  - 0.245
+  - 0.225
   - 0.1
   - 0
   goal:
-  - 0.395
+  - 0.375
   - 0.1
   - 0
-  duration: 0.3
+  duration: 0.4
 - start:
-  - 0.395
+  - 0.375
   - 0.1
   - 0
   goal:
-  - 0.545
+  - 0.525
   - 0.1
   - 0
-  duration: 0.3
+  duration: 0.4
 visualization:
   height_range:
   - 0
   - 0.3
   colors:
-  - [0, 0, 128]
-  - [0, 0, 255]
-  - [0, 128, 255]
-  - [0, 255, 255]
-  - [128, 255, 128]
-  - [255, 255, 0]
+  - - 0
+    - 0
+    - 128
+  - - 0
+    - 0
+    - 255
+  - - 0
+    - 128
+    - 255
+  - - 0
+    - 255
+    - 255
+  - - 128
+    - 255
+    - 128
+  - - 255
+    - 255
+    - 0

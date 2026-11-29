@@ -98,22 +98,38 @@ def analyze(trial, default_world):
     output = []
     for leg_index, (leg, bit) in enumerate(zip(LEGS, (8, 4, 2, 1))):
         clearance = signed_clearance(positions[:, leg_index], boxes)
+        obstacle_clearance = signed_clearance(positions[:, leg_index], boxes, include_ground=False)
         mode = np.array([int(float(rows[i]['mode'])) for i in index])
         status = np.array([int(float(rows[i][leg+'_safety_status'])) for i in index])
         swing = matched & ((mode & bit) == 0)
-        active = swing & np.isin(status, (1, 15))  # LandingSolved is outside the noncontact interval.
+        # ModelMismatch retains hard acceleration rows while withdrawing the
+        # robustness claim. Include those executions in geometric enforcement
+        # statistics; report full tube certification separately.
+        active = swing & np.isin(status, (1, 13, 15, 16, 17))
         metrics = {}
         for name, mask in (('scheduled_swing', swing), ('active_noncontact', active)):
             values = clearance[mask]*1000
             metrics[name] = dict(samples=len(values), minimum_mm=float(values.min()) if len(values) else None,
                 p05_mm=float(np.percentile(values, 5)) if len(values) else None,
                 penetration_below_minus_1mm_samples=int(np.sum(values < -1)))
+        # A rigid contact can destabilize a swing without penetrating the box.
+        # Keep this proximity + load witness separate from penetration: foot
+        # load alone does not identify which collision surface carried it.
+        load = np.array([float(rows[i]['sensor_'+leg]) for i in index])
+        witness = swing & (obstacle_clearance <= .001) & (load > 5.)
+        metrics['loaded_swing_near_obstacle'] = dict(
+            samples=int(witness.sum()),
+            maximum_sensor_force_n=float(load[witness].max()) if witness.any() else None,
+            first_time_s=float(times[witness][0]) if witness.any() else None,
+            last_time_s=float(times[witness][-1]) if witness.any() else None)
         summary['legs'][leg] = metrics
         for i in np.flatnonzero(swing):
-            output.append((times[i], leg, *positions[i, leg_index], clearance[i], int(status[i])))
+            output.append((times[i], leg, *positions[i, leg_index], clearance[i], int(status[i]),
+                           obstacle_clearance[i], load[i], int(witness[i])))
     with trial.with_suffix('.true_clearance.csv').open('w') as stream:
         writer = csv.writer(stream)
-        writer.writerow(['ros_time', 'leg', 'x', 'y', 'z', 'signed_clearance_m', 'safety_status'])
+        writer.writerow(['ros_time', 'leg', 'x', 'y', 'z', 'signed_clearance_m', 'safety_status',
+                         'obstacle_clearance_m', 'sensor_force_n', 'loaded_swing_near_obstacle'])
         writer.writerows(output)
     trial.with_suffix('.true_geometry.json').write_text(json.dumps(summary, indent=2)+'\n')
     return summary

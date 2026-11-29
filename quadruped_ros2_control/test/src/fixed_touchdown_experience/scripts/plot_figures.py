@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# 文件功能：绘制固定触地实验主图（已取消 fig5），并导出绘图源表、选样记录和图注。
+# 输入输出：输入机制、触地、执行或扩展实验目录；输出 --output 下 PNG/SVG，源表写入 --source-output 或约定分析目录。
 """Evidence plots: real Gazebo observations and separately labelled production-algorithm computations."""
 import argparse
 import csv
@@ -13,6 +15,7 @@ matplotlib.use('Agg')
 import matplotlib as mpl
 import matplotlib.pyplot as plt
 from matplotlib.patches import Rectangle, Polygon
+from matplotlib.lines import Line2D
 from matplotlib.ticker import FuncFormatter, NullFormatter
 import numpy as np
 
@@ -24,15 +27,17 @@ sys.path.insert(0, str(SKILL))
 from audit_panel_alignment import require_matplotlib_panel_alignment
 mpl.rcParams.update({'font.family':'sans-serif','font.sans-serif':['DejaVu Sans'],'font.size':9,'axes.titlesize':11,
     'axes.labelsize':10,'xtick.labelsize':9,'ytick.labelsize':9,'legend.fontsize':8,
-    'pdf.fonttype':42,'ps.fonttype':42,'svg.fonttype':'none','savefig.dpi':600,
+    'svg.fonttype':'none','savefig.dpi':600,
     'axes.spines.top':False,'axes.spines.right':False,'axes.grid':True,
     'grid.color':'.91','grid.linewidth':.7,'lines.linewidth':1.8})
 
 
+# 函数功能：读取 CSV 并返回原始顺序的字段字典列表。
 def rows(path):
     with Path(path).open() as f:return list(csv.DictReader(f))
 
 
+# 函数功能：独立求值五次样条及其指定阶物理时间导数，兼容含重复内节点的分段表示。
 def evaluate(value, time, derivative=0):
     # Cox–de Boor recurrence, independently evaluated from logged production
     # control points. Avoid mixing incompatible system/user SciPy binaries.
@@ -55,6 +60,7 @@ def evaluate(value, time, derivative=0):
     return basis@controls
 
 
+# 函数功能：计算球形足与障碍盒、地面的最小有符号净空；points 表示球心坐标。
 def clearance(points, height, centre=-1.2, radius=.019):
     p=np.atleast_2d(points)
     q=np.abs(p-np.array([centre,0,height/2]))-np.array([.015,.5,height/2])
@@ -62,18 +68,24 @@ def clearance(points, height, centre=-1.2, radius=.019):
     return np.minimum(p[:,2]-radius,d)
 
 
+# 函数功能：保存基础图的多种格式及图注，关闭图对象以释放绘图资源。
 def save(fig, target, note):
     # Dedicated legend strips keep text outside the data area and grid paths.
     for ax in fig.axes:
         handles,labels=ax.get_legend_handles_labels()
         if handles:
             if ax.get_legend() is not None:ax.get_legend().remove()
+            if target.stem=='fig6_reference_execution' and len(handles)==6:
+                # Matplotlib 图例按列填充；重排后每行是一组 reference/actual。
+                order=(0,2,4,1,3,5)
+                handles=[handles[i] for i in order];labels=[labels[i] for i in order]
             ax.legend(handles,labels,loc='lower right',bbox_to_anchor=(1,1.03),ncol=2,
                       fontsize=8,frameon=False,borderaxespad=0)
     fig.canvas.draw()
     save_extended(fig,target,note)
 
 
+# 函数功能：创建共享时间布局的纵向子图，统一标题和面板样式。
 def panels(n,title):
     fig,axs=plt.subplots(n,1,figsize=(7.2,3.7 if n==1 else 2.3*n+.6),sharex=True)
     if n==1:axs=np.array([axs])
@@ -84,6 +96,7 @@ def panels(n,title):
     return fig,axs
 
 
+# 函数功能：返回中段采样的旧/新净空及“旧碰撞、新安全”标记，用于选择机制案例，不按整机成败选样。
 def event_score(e):
     t=np.linspace(max(e['now'],e['start']+.25*(e['end']-e['start'])),e['start']+.75*(e['end']-e['start']),1201)
     old=clearance(evaluate(e['old'],t)+[0,0,.019],e['height'],e.get('centre',-1.2)).min()
@@ -91,6 +104,7 @@ def event_score(e):
     return bool(old<0 and new>0),old,new
 
 
+# 函数功能：对所选离线或实际激活事件绘制图 1/3/4，导出 p/v/a、净空和边界残差源表。
 def trajectory_figures(e,out):
     t=np.linspace(e['start'],e['end'],4001);active=t>=e['now']
     old=evaluate(e['old'],t);new=old.copy();new[active]=evaluate(e['new'],t[active]);
@@ -131,6 +145,7 @@ def trajectory_figures(e,out):
     ax.plot(old[:,0],co,'--',color=BLUE,label='Original clearance')
     ax.plot(new[:,0],cn,color=ORANGE,label='Updated clearance')
     x_order=np.argsort(old[:,0])
+    # 函数功能：沿旧参考 X 范围均匀布置指定数量检查点，返回其位置和净空；用于稀疏检查漏检示例。
     def uniform_checks(count):
         x=np.linspace(old[0,0],old[-1,0],count)
         time=np.interp(x,old[x_order,0],t[x_order])
@@ -162,20 +177,6 @@ def trajectory_figures(e,out):
         end_res.append(float(np.linalg.norm(evaluate(e['new'],[e['end']],order)-evaluate(e['old'],[e['end']],order))))
     axs[0].legend(loc='upper right');axs[-1].set_xlabel('Time since lift-off (s)')
     save(fig,out/'fig4_terminal_boundary',prefix+f'. Original and updated terminal p/v/a residual norms: {end_res}. The dashed reference is not an unconstrained ablation.')
-    fig,axs=panels(3,'State matching at actual activation')
-    fig.text(.98,.025,prefix,ha='right',color='.35',fontsize=8)
-    for order,ax in enumerate(axs):
-        before=evaluate(e['old'],t,order)[:,2]
-        ax.plot(tau,before,color=BLUE,label='Old reference')
-        if 'planned' in e:
-            ok=t>=max(e['planned']['knots'][0],e['now']);ax.plot(tau[ok],evaluate(e['planned'],t[ok],order)[:,2],color=ORANGE,label='Received candidate (unaligned)')
-        ax.plot(tau[active],evaluate(e['new'],t[active],order)[:,2],color=GREEN,label='Matched update')
-        ax.axvline(ta,color=BLUE,ls=':',lw=1.2)
-        boundary=evaluate(e['new'],[e['now']],order)[0,2]
-        ax.scatter([ta],[boundary],s=22,color='black',zorder=5)
-        ax.set_ylabel(names[order])
-    axs[0].legend(loc='upper right');axs[-1].set_xlabel('Time since lift-off (s)')
-    save(fig,out/'fig5_state_splicing',prefix+'. Black points denote the selected activation boundary. Matching measured state does not imply old/new reference C2 continuity across the switch. Acceleration source is last valid allocated WBC input in Gazebo; old reference acceleration is a declared controlled input in the offline experiment.')
     boundaries=([np.array(e['boundary_position_centre'])-[0,0,.019],
                  np.array(e['boundary_velocity']),np.array(e['boundary_acceleration'])]
                 if e.get('physical_commit') else [evaluate(e['old'],[e['now']],k)[0] for k in range(3)])
@@ -196,6 +197,7 @@ def trajectory_figures(e,out):
         w=csv.writer(f);w.writerow(fields);w.writerows(np.column_stack((t,*series)))
 
 
+# 函数功能：无准入轨迹时绘制明确标注的拒绝案例与拒绝原因，避免将失败案例画成成功更新。
 def rejected_trajectory(template,height,reports,out):
     fig,(ax,)=panels(1,f'In-swing trajectory update | {height*100:.0f} cm obstacle')
     t=np.linspace(template['start'],template['end'],1201);old=evaluate(template['old'],t)
@@ -208,6 +210,7 @@ def rejected_trajectory(template,height,reports,out):
     save(fig,out/'fig1_trajectory_update',f'Production controller configuration. All {len(reports)} reveal/transport combinations were rejected. Reasons: {reasons}. Original reference remains in effect.')
 
 
+# 函数功能：从 SWING_EVIDENCE 日志读取真实换轨事件，并补充运行前缀和障碍几何。
 def read_commits(trial):
     events=[]
     text=trial.with_suffix('.launch.log').read_text(errors='replace')
@@ -221,6 +224,7 @@ def read_commits(trial):
     return events
 
 
+# 函数功能：从机身阶段记录提取转身后 forward 区间，供执行与触地样本筛选。
 def forward_intervals(trial):
     samples=rows(trial.with_suffix('.csv'))
     intervals=[]
@@ -232,6 +236,7 @@ def forward_intervals(trial):
     return intervals
 
 
+# 函数功能：在 0.4 s 前进摆动中检测触地力上升沿，并记录与膨胀障碍足印重叠的条件及选样来源。
 def collect_touchdown(trials,helper):
     by_height={};selection=[]
     for trial in trials:
@@ -266,6 +271,7 @@ def collect_touchdown(trials,helper):
     return by_height,selection
 
 
+# 函数功能：按高度选取原始顺序前 100 个合格触地事件绘图 2，同时保留所有合格事件和整机失败结果。
 def timing_figure(trials,out,helper):
     by_height,selection=collect_touchdown(trials,helper)
     trial_names={row['trial']:row['height_cm'] for row in selection}
@@ -325,6 +331,7 @@ def timing_figure(trials,out,helper):
     return events
 
 
+# 函数功能：围绕指定实际换轨事件对齐控制器记录与 Gazebo 真值，绘制参考/实际净空及跟踪误差。
 def execution_figure(trial,e,out,geometry):
     data=rows(trial.with_name(trial.stem+'_wbc.csv'));leg=LEGS[e['leg']]
     controller=np.array([float(r['sim_time']) for r in data]);ros=np.array([float(r['ros_time']) for r in data]);
@@ -346,14 +353,17 @@ def execution_figure(trial,e,out,geometry):
     axs[0].legend(loc='upper right')
     axs[1].plot(t,error,color=ORANGE,label='Truth-to-reference position error')
     axs[1].axhline(.02,color=BLUE,ls='--',label='Planning tracking allowance (20 mm)')
-    axs[1].set(ylabel='Position error (m)',xlabel='Time since lift-off (s)');axs[1].legend(loc='upper right')
+    axs[1].set(ylabel='Position error (m)',xlabel='Time since lift-off (s)',xlim=(0,.4));axs[1].legend(loc='upper right')
     save(fig,out/'fig6_reference_execution',f'Gazebo {leg}: sphere radius 19 mm, exact world boxes. Truth link poses composed with robot pose; interpolated only across <=20 ms. Reference time uses each WBC sample controller timestamp. One HOCBF-enabled run; no unsupported HOCBF ablation. Planning allowance is a configured budget, not a proven error tube. Observed min actual clearance={ca.min():.8g} m, max error={error.max():.8g} m.')
     with (SOURCE_OUTPUT/'execution_source.csv').open('w') as f:
         w=csv.writer(f);w.writerow(['controller_time_s','ros_time_s','reference_clearance_m','true_clearance_m','tracking_error_m']);w.writerows(np.column_stack((ts,rr,cr,ca,error)))
 
 
+# 函数功能：每轮按参考到障碍的水平距离选完整摆动，绘制图 6 并保存运行、腿号与时间段选择记录。
 def sampled_execution_figure(trials,out,geometry):
-    fig,axs=panels(2,'Reference clearance and actual foot execution')
+    # 固定右前腿，并选每轮首次完整跨障摆动；不根据净空、误差或成败选择样本。
+    selected_leg='RF'
+    fig,axs=panels(2,'Right-front foot: reference clearance and actual execution')
     fig.subplots_adjust(top=.75,hspace=.85)
     source=[];selection=[]
     for trial,color in zip(trials,(BLUE,ORANGE,GREEN)):
@@ -365,6 +375,7 @@ def sampled_execution_figure(trials,out,geometry):
         centre=manifest['pose'][0];intervals=forward_intervals(trial)
         candidates=[]
         for li,(leg,bit) in enumerate(zip(LEGS,(8,4,2,1))):
+            if leg!=selected_leg:continue
             swinging=(modes&bit)==0
             starts=np.flatnonzero(~swinging[:-1]&swinging[1:])+1
             ends=np.flatnonzero(swinging[:-1]&~swinging[1:])+1
@@ -377,9 +388,13 @@ def sampled_execution_figure(trials,out,geometry):
                 if abs(span-.4)>.035:continue
                 ix=np.arange(first,last+1)
                 x=columns(data[first:last+1],leg+'_pd_x')
+                # 球心必须到达障碍两侧的自由区域，排除仅靠近障碍而未跨越的摆动。
+                half_width=manifest['collision_box_size'][0]/2
+                if not (x.min()<centre-half_width-.019 and x.max()>centre+half_width+.019):continue
                 candidates.append((float(np.min(np.abs(x-centre))),li,leg,ix,ct[first]))
-        if not candidates:continue
-        nearest,li,leg,ix,start=min(candidates,key=lambda c:c[0])
+        if not candidates:
+            raise ValueError(f'{trial.name}: no complete RF crossing swing; do not substitute another leg')
+        nearest,li,leg,ix,start=min(candidates,key=lambda c:c[4])
         stamps,feet=geometry.true_feet(trial.with_name(trial.stem+'_gz_poses.csv'))
         interp=np.clip(np.searchsorted(stamps,ros[ix]),1,len(stamps)-1)
         valid=(stamps[interp]-stamps[interp-1]<=.020)&(ros[ix]>=stamps[0])&(ros[ix]<=stamps[-1])
@@ -398,19 +413,22 @@ def sampled_execution_figure(trials,out,geometry):
         axs[1].plot(time,error,color=color)
         for i,k in enumerate(ix):
             source.append(dict(trial=trial.name,method=label,leg=leg,time_since_liftoff_s=time[i],controller_time_s=ct[k],ros_time_s=ros[k],reference_clearance_m=cr[i],true_clearance_m=ca[i],tracking_error_m=error[i]))
-        selection.append(dict(trial=trial.name,leg=leg,closest_reference_x_m=nearest,retained=len(ix),native_samples=raw_n,actual_clearance_min_m=float(ca.min()),reference_clearance_min_m=float(cr.min()),tracking_error_max_m=float(error.max())))
+        selection.append(dict(trial=trial.name,leg=leg,selection_rule='first_complete_RF_crossing_in_forward_phase',liftoff_controller_s=float(start),last_retained_controller_s=float(ct[ix[-1]]),closest_reference_x_m=nearest,retained=len(ix),native_samples=raw_n,actual_clearance_min_m=float(ca.min()),reference_clearance_min_m=float(cr.min()),tracking_error_max_m=float(error.max())))
     if not source:raise ValueError('No execution truth samples in complete forward swings')
     axs[0].set_ylabel('Obstacle clearance (m)');axs[0].axhline(0,color='.3',lw=.7)
     axs[1].axhline(.02,color='.3',ls=':',label='Planning allowance (20 mm)')
-    axs[1].set(ylabel='Position error (m)',xlabel='Time since lift-off (s)')
+    axs[1].set(ylabel='Position error (m)',xlabel='Time since lift-off (s)',xlim=(0,.4))
     fig.subplots_adjust(bottom=.16)
-    fig.text(.14,.018,'Solid: Gazebo foot truth. Dashed: executed reference.',fontsize=8)
-    save(fig,out/'fig6_reference_execution','Each run contributes the complete post-turn forward swing with the smallest horizontal distance between its commanded foot reference and obstacle centre, regardless of its outcome. Source runs: '+', '.join(str(trial) for trial in trials)+'. The recordings retain their original controller version; this legend revision does not reclassify them as new-algorithm runs. Gazebo link poses use interpolation brackets up to 20 ms. Obstacle clearance measures signed distance between the 19 mm foot sphere and the box, excluding ground contacts. Dash: reference clearance. Solid: measured clearance. The 20 mm line denotes the planning allowance. One run per mode gives a descriptive comparison.')
+    fig.text(.14,.018,'Same RF leg; first crossing swing in each run. Solid: truth; dashed: reference.',fontsize=8)
+    save(fig,out/'fig6_reference_execution','All configurations use the same right-front (RF) leg. Select the first complete post-turn forward swing whose commanded foot reference spans both obstacle faces with a 19 mm sphere reserve, independently of clearance, tracking error and outcome. Align physical time to lift-off; do not warp time or substitute another leg. These are separate runs, not matched activation states. Source runs: '+', '.join(str(trial) for trial in trials)+'. The recordings retain their original controller version; this legend revision does not reclassify them as new-algorithm runs. Gazebo link poses use interpolation brackets up to 20 ms. Obstacle clearance measures signed distance between the 19 mm foot sphere and the box, excluding ground contacts. Dash: reference clearance. Solid: measured clearance. The 20 mm line denotes the planning allowance. One run per mode gives a descriptive comparison.')
     with (SOURCE_OUTPUT/'execution_source.csv').open('w') as f:
         w=csv.DictWriter(f,fieldnames=list(source[0]));w.writeheader();w.writerows(source)
-    (SOURCE_OUTPUT/'execution_selection.json').write_text(json.dumps(selection,indent=2)+'\n')
+    with (SOURCE_OUTPUT/'execution_selection.csv').open('w') as f:
+        writer=csv.DictWriter(f,fieldnames=list(selection[0]));writer.writeheader();writer.writerows(selection)
 
+# 函数功能：将 CSV 指定列转换为浮点数组，空值和 None 转为 NaN 以保留缺测。
 def columns(rows,key):return np.array([float(r[key]) if r[key] not in ('','None') else np.nan for r in rows])
+# 函数功能：创建扩展图的横向或纵向面板，并应用统一标题与字体布局。
 def make(n,title,vertical=False):
     fig,axs=plt.subplots(n if vertical else 1,1 if vertical else n,figsize=(7.2,6.8 if vertical else 3.3))
     fig.subplots_adjust(left=.12 if vertical else .085,right=.97,bottom=.11 if vertical else .19,top=.90 if vertical else .78,
@@ -423,91 +441,54 @@ def make(n,title,vertical=False):
     return fig,axs
 
 
+# 函数功能：在内存中检查面板对齐，只保存 PNG/SVG；图注写入数据分析目录。
 def save_extended(fig,path,caption,exclude_axes=()):
-    require_matplotlib_panel_alignment(fig,json_out=path.with_suffix('.alignment.json'),tolerance_pt=1.5,
-        gutter_tolerance_pt=1.5,require_panel_labels=True,strict=True,exclude_axes=exclude_axes)
-    for ext in ('.pdf','.svg','.png'):fig.savefig(path.with_suffix(ext),dpi=600)
-    path.with_suffix('.caption.txt').write_text(caption+'\n')
+    require_matplotlib_panel_alignment(fig,tolerance_pt=1.5,
+        gutter_tolerance_pt=1.5,require_panel_labels=len(fig.axes)-len(exclude_axes)>1,strict=True,exclude_axes=exclude_axes)
+    for ext in ('.svg','.png'):fig.savefig(path.with_suffix(ext),dpi=600)
+    if SOURCE_OUTPUT is not None:
+        SOURCE_OUTPUT.mkdir(parents=True,exist_ok=True)
+        (SOURCE_OUTPUT/(path.stem+'.caption.txt')).write_text(caption+'\n')
     plt.close(fig)
 
 
+# 函数功能：绘制图 7 的完整剩余轨迹几何安全通过率，单图、方形单元格、统一 0—100% 色标。
 def heatmap(root,out):
-    # Success includes independent enclosure checks of the entire remainder.
     if not (root/'sweep/full_clearance.csv').exists():
         from audit_sweep_clearance import audit_sweep
         audit_sweep(root/'sweep')
     data=rows(root/'sweep/full_clearance.csv')
-    remaining_bins=list(range(50,351,50))
+    heights=list(range(2,17,2));remaining=list(range(50,351,50))
     assert len(data)==5600
-    def matrix(records,field):
-        result=np.zeros((8,7))
-        for i,height in enumerate(range(2,17,2)):
-            for j,remaining in enumerate(remaining_bins):
-                cell=[r for r in records if abs(float(r['height_m'])-height/100)<1e-8 and abs(float(r['remaining_s'])-remaining/1000)<1e-8]
-                assert len(cell)==100 and {int(r['trial']) for r in cell}==set(range(100))
-                result[i,j]=sum(int(r[field]) for r in cell)
-        return result
-    new=matrix(data,'full_curve_safe')
-    instantiated=matrix(data,'instantiated')
-    baseline_path=root/'baseline/full_clearance.csv'
-    has_baseline=baseline_path.exists()
-    baseline=matrix(rows(baseline_path),'full_curve_safe') if has_baseline else instantiated
-    baseline_name='Previous algorithm' if has_baseline else 'Instantiated only'
-    updated_name='Updated algorithm' if has_baseline else 'Complete curve'
-    aggregate=[]
-    series=[(baseline_name,baseline),(updated_name,new)]
-    if has_baseline:
-        series.append(('Updated instantiated only',instantiated))
-    for method,values in series:
-        for i,height in enumerate(range(2,17,2)):
-            for j,remaining in enumerate(remaining_bins):
-                aggregate.append(dict(method=method,height_cm=height,remaining_ms=remaining,n=100,success=int(values[i,j]),rate=values[i,j]/100))
-    with (root/'heatmap_aggregate.csv').open('w') as f:
-        w=csv.DictWriter(f,fieldnames=aggregate[0]);w.writeheader();w.writerows(aggregate)
-    # Exploratory two-bin segment, ranked by the mean over ALL four high
-    # obstacle heights. Every unsuccessful attempt remains in the denominator.
-    high=new[4:].mean(axis=0);prior=baseline[4:].mean(axis=0)
-    scores=(high[:-1]+high[1:])/2;best=int(np.argmax(scores))
-    lo,hi=remaining_bins[best]-25,remaining_bins[best+1]+25
-    (root/'best_time_segment.json').write_text(json.dumps(dict(selection='Highest 10–16 cm mean over two adjacent remaining-time bins; tie favors shorter time',remaining_ms=remaining_bins[best:best+2],n=800,success=int(new[4:,best:best+2].sum()),rate_percent=float(scores[best]),overall_success=int(new.sum()),overall_n=5600,overall_percent=float(new.sum()/56),success_definition='Instantiated AND complete remaining sphere-prism curve enclosure passes',posthoc=True),indent=2)+'\n')
-    fig=plt.figure(figsize=(7.2,6.3))
-    grid=fig.add_gridspec(2,2,height_ratios=(1.25,1),left=.11,right=.97,bottom=.14,top=.87,hspace=.65,wspace=.28)
-    axs=[fig.add_subplot(grid[0,0]),fig.add_subplot(grid[0,1]),fig.add_subplot(grid[1,:])]
-    fig.suptitle('Fixed-touchdown planning | complete remaining-curve audit',fontsize=11,y=.98)
-    for i,axis in enumerate(axs):
-        axis.annotate(chr(97+i),xy=(0,1),xytext=(-15,10),textcoords='offset points',xycoords='axes fraction',weight='bold',fontsize=9)
-    limits=(25,375,1,17)
-    for ax,(title,values) in zip(axs[:2],series):
-        ax.set(xlabel='Remaining swing time (ms)',xticks=remaining_bins,yticks=np.arange(2,17,2),xlim=limits[:2],ylim=limits[2:])
-        ax.tick_params(axis='x',labelsize=7);ax.set_title(title,fontsize=9,pad=8);ax.grid(False)
-        im=ax.imshow(values,origin='lower',vmin=0,vmax=100,cmap='viridis',aspect='auto',extent=limits)
-        for i in range(8):
-            for j,time in enumerate(remaining_bins):
-                ax.text(time,2*(i+1),f'{values[i,j]:.0f}',ha='center',va='center',fontsize=7,color='.15' if values[i,j]>55 else 'white')
-    axs[1].add_patch(Rectangle((lo,9),hi-lo,8,fill=False,edgecolor='#de8822',lw=1.7))
-    ax=axs[2]
-    ax.axvspan(lo,hi,color=ORANGE,alpha=.12)
-    if has_baseline:
-        ax.plot(remaining_bins,prior,'--o',color='.45',label=baseline_name,markersize=3)
-    ax.plot(remaining_bins,high,'-o',color=GREEN,label='Updated: full curve' if has_baseline else 'Complete curve',markersize=3)
-    has_post_commit_failures=bool(np.any(instantiated!=new))
-    if has_post_commit_failures:
-        ax.plot(remaining_bins,instantiated[4:].mean(axis=0),':',color=ORANGE,label='Updated: instantiated' if has_baseline else 'Instantiated only',lw=1.2)
-    ax.set(xlabel='Remaining swing time (ms)',ylabel='Mean pass rate, 10–16 cm (%)',xticks=remaining_bins,ylim=(-3,103),xlim=(25,375))
-    ax.tick_params(axis='x',labelsize=7)
-    ax.set_title(f'Best segment: {remaining_bins[best]}–{remaining_bins[best+1]} ms',fontsize=9,pad=8,loc='left')
-    ax.legend(loc='lower left',bbox_to_anchor=(.55,1.03),frameon=False,fontsize=7)
-    axs[0].set_ylabel('Obstacle height (cm)')
-    overall=f'{int(new.sum())}/5600 ({new.sum()/56:.1f}%)'
-    if has_baseline:
-        overall=f'{int(baseline.sum())}/5600 ({baseline.sum()/56:.1f}%) → {overall}'
-    fig.text(.11,.055,f'Overall: {overall}. Cells: n = 100.',fontsize=8)
-    fig.text(.11,.025,f'Best 10–16 cm segment: {scores[best]:.1f}% ({int(new[4:,best:best+2].sum())}/800). All rejected trials remain in n.',fontsize=8)
-    commit_note=('The dotted line shows instantiation alone. ' if has_post_commit_failures else
-                 'Every committed trajectory also passes the independent full-curve audit; the coincident instantiation series is omitted. ')
-    save_extended(fig,out/'fig7_feasibility_heatmap','5600 production-algorithm trials per version; fixed 0.4 s touchdown. Cells count instantiated trajectories whose complete remaining curve passes an independent adaptive Bernstein-enclosure sphere-prism and ground nonpenetration audit (1 nm numerical tolerance, maximum depth 20); unresolved leaves fail. The production 20 mm tracking certificate covers its configured middle interval only. Full-curve nominal geometric safety does not extend that tracking certificate. '+commit_note+'All planning and full-curve rejections remain in the denominator. Both endpoints translate together uniformly within ±1 cm, with the same 100 seeds across cells and algorithm versions. Panels a/b retain the complete grid. Panel c averages the four heights 10, 12, 14 and 16 cm equally; shaded segment maximizes that mean over two adjacent time bins, selected after observing the data, with earlier ties preferred. This exploratory segment is not an independent confirmatory test. Proportions enumerate this deterministic paired seed set, with no independence assumption or confidence interval. No WBC, HOCBF or physical touchdown is evaluated in this sweep.')
+    values=np.zeros((len(heights),len(remaining)));source=[]
+    for i,height in enumerate(heights):
+        for j,time in enumerate(remaining):
+            cell=[r for r in data if abs(float(r['height_m'])-height/100)<1e-8
+                  and abs(float(r['remaining_s'])-time/1000)<1e-8]
+            assert len(cell)==100 and {int(r['trial']) for r in cell}==set(range(100))
+            successes=sum(int(r['full_curve_safe']) for r in cell)
+            values[i,j]=successes/100
+            source.append(dict(height_cm=height,remaining_ms=time,n=100,success=successes,rate=successes/100))
+    with (root/'heatmap_aggregate.csv').open('w') as stream:
+        writer=csv.DictWriter(stream,fieldnames=list(source[0]));writer.writeheader();writer.writerows(source)
+    fig,ax=plt.subplots(figsize=(5.6,5.1))
+    fig.subplots_adjust(left=.15,right=.75,bottom=.16,top=.88)
+    im=ax.imshow(values,origin='lower',aspect='equal',interpolation='nearest',vmin=0,vmax=1,cmap='viridis')
+    ax.grid(False)
+    ax.set(xticks=range(len(remaining)),xticklabels=remaining,yticks=range(len(heights)),yticklabels=heights,
+           xlabel='Remaining swing time (ms)',ylabel='Obstacle height (cm)',
+           title='Collision-free rate of the remaining trajectory')
+    cax=fig.add_axes([.80,.22,.025,.58])
+    cax.grid(False)
+    colorbar=fig.colorbar(im,cax=cax,ticks=np.linspace(0,1,6))
+    colorbar.ax.set_yticklabels(['0%','20%','40%','60%','80%','100%'])
+    colorbar.set_label('Pass rate')
+    fig.text(.16,.035,'100 paired trials per cell; fixed touchdown at 0.4 s.',fontsize=8)
+    save_extended(fig,out/'fig7_remaining_curve_safety_rate',
+        'Offline production-algorithm replay. Each cell counts 100 paired trials whose instantiated complete remaining curve passes the independent adaptive Bernstein sphere-prism and ground audit. Rejected and unresolved trials remain failures. This is nominal geometric trajectory safety, not whole-robot passage or a full-swing robust tracking certificate. Colors: Viridis, 0 to 100 percent; square cells; no numeric overlays.',exclude_axes=(cax,))
 
 
+# 函数功能：汇总离线扫描各阶段与 Gazebo 在线决策耗时，绘制图 8 并导出分位数。
 def runtime(root,out):
     sweep_rows=rows(root/'sweep/trials.csv');fig,axs=make(2,'Online replanning computation | replay and Gazebo')
     fields=['corridor_ms','admission_ms','instantiate_ms','total_ms'];labels=['Corridor','Admission\n(QP + checks)','Activation','Total']
@@ -528,20 +509,39 @@ def runtime(root,out):
     axs[0].legend(loc='lower left',bbox_to_anchor=(0,1.03),frameon=False,ncol=2)
     groups=[columns([r for r in sweep_rows if lo<=float(r['height_m'])<=hi+1e-8],'total_ms') for lo,hi in [(.02,.06),(.08,.12),(.14,.16)]]
     groups.append(online_times)
-    axs[1].boxplot(groups,labels=['Replay\n2–6 cm','Replay\n8–12 cm','Replay\n14–16 cm','Gazebo\nonline'],showfliers=True,
-        flierprops=dict(marker='.',markersize=2,alpha=.35),medianprops=dict(color=ORANGE))
+    axs[1].boxplot(groups,labels=['Replay\n2–6 cm','Replay\n8–12 cm','Replay\n14–16 cm','Gazebo\nonline'],showfliers=False,medianprops=dict(color=ORANGE))
+    outliers=[]
+    for index,group in enumerate(groups,1):
+        q1,q3=np.quantile(group,[.25,.75]);iqr=q3-q1
+        outside=group[(group<q1-1.5*iqr)|(group>q3+1.5*iqr)]
+        outside=np.sort(outside)
+        # 只对横坐标做确定性错开；纵向耗时仍逐点保留原值，不抽样或删除离群点。
+        offset=np.random.default_rng(20261127+index).uniform(-.13,.13,len(outside))
+        axs[1].scatter(index+offset,outside,s=5,color='.2',alpha=.25,linewidths=0,
+                       label='Outliers (x jitter)' if index==1 else None)
+        outliers.extend(dict(group=index,time_ms=float(value),x_offset=float(dx)) for value,dx in zip(outside,offset))
+    if outliers:
+        with (root/'runtime_outliers.csv').open('w') as stream:
+            writer=csv.DictWriter(stream,fieldnames=list(outliers[0]));writer.writeheader();writer.writerows(outliers)
     axs[1].axhline(5,color='.4',ls='--',lw=.8,label='WBC period: 5 ms')
-    axs[1].set(ylabel='End-to-end time (ms)');axs[1].legend(loc='lower left',bbox_to_anchor=(0,1.03),frameon=False)
+    axs[1].set(ylabel='End-to-end time (ms)')
+    handles,labels=axs[1].get_legend_handles_labels()
+    axs[1].legend([Rectangle((0,0),1,1,facecolor='white',edgecolor='black'),
+                   Line2D([],[],color=ORANGE),*handles],
+                  ['Box: Q1–Q3','Median',*labels],loc='lower left',bbox_to_anchor=(0,1.03),
+                  frameon=False,fontsize=6.5,ncol=2)
     assert all(np.all(g>0) for g in groups),'Log time axis requires positive measurements'
     axs[1].set_yscale('log')
     axs[1].yaxis.set_major_formatter(FuncFormatter(lambda value,position:f'{value:g}'))
     axs[1].yaxis.set_minor_formatter(NullFormatter())
     fig.text(.97,.035,f"End-to-end P50 / P95 / P99: {stats['total_ms']['p50']:.3f} / {stats['total_ms']['p95']:.2f} / {stats['total_ms']['p99']:.2f} ms",ha='right',fontsize=7,color='.35')
-    save_extended(fig,out/'fig8_replanning_latency','Wall-clock replay measurements on this host, including all failures and early exits; sequential CPU run. Corridor construction, whole production admission (QP and candidate certification combined), boundary instantiation and directly measured end-to-end time. Instantiation percentiles include only candidate-passing requests; an empty stage is explicitly absent. Map acquisition and MRT residence are excluded; these are not WBC timings or a real-time deadline guarantee. P50/P95/P99 and n in runtime_quantiles.json; end-to-end percentiles are measured directly, never sums of stage quantiles. The fourth box summarizes actual Gazebo online decision durations. Separate counts and quantiles are saved for the replay and Gazebo groups. Box: quartiles and median; whiskers 1.5 IQR; dots all outliers; logarithmic time axis in panel b.')
+    save_extended(fig,out/'fig8_replanning_latency','Wall-clock replay measurements on this host, including all failures and early exits; sequential CPU run. Corridor construction, whole production admission (QP and candidate certification combined), boundary instantiation and directly measured end-to-end time. Instantiation percentiles include only candidate-passing requests; an empty stage is explicitly absent. Map acquisition and MRT residence are excluded; these are not WBC timings or a real-time deadline guarantee. P50/P95/P99 and n are recomputed from sweep/trials.csv and gazebo_pilot.replans.json; end-to-end percentiles are measured directly, never sums of stage quantiles. The fourth box summarizes actual Gazebo online decision durations. Separate counts and quantiles are saved for the replay and Gazebo groups. Box: quartiles and median; whiskers 1.5 IQR; dots are all outliers outside 1.5 IQR whiskers, with deterministic horizontal jitter only to reveal overlapping samples; no timing value is changed. Outliers and offsets are exported to runtime_outliers.csv. Panel b uses a logarithmic time axis.')
 
 
+# 函数功能：使用单调链算法求二维点集凸包，去除内部点和冗余共线点。
 def hull(points):
     pts=sorted(set(map(tuple,points)))
+    # 函数功能：计算二维有向叉积，以判断凸包构造中的转向。
     def cross(o,a,b):return (a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0])
     lower=[];upper=[]
     for p in pts:
@@ -551,9 +551,11 @@ def hull(points):
         while len(upper)>=2 and cross(upper[-2],upper[-1],p)<=0:upper.pop()
         upper.append(p)
     return np.array(lower[:-1]+upper[:-1])
+# 函数功能：用鞋带公式计算按边界顺序排列的二维多边形面积。
 def area(p):return abs(np.sum(p[:,0]*np.roll(p[:,1],-1)-p[:,1]*np.roll(p[:,0],-1)))/2
 
 
+# 函数功能：在相同物理分段上比较 MINVO/Bernstein 凸包，绘制图 9 并导出面积与方向裕量。
 def hull_figure(root,out):
     source=root/'reference_hulls.jsonl'
     if not source.exists():source=root/'sweep/hulls.jsonl'
@@ -600,6 +602,7 @@ def hull_figure(root,out):
     save_extended(fig,out/'fig9_minvo_bernstein','Complete 0.4 s quintic B-spline and all its polynomial spans. The independent geometry reference uses equally spaced X controls. Production extractPolynomialSegments/hullMap gives both bases for each identical physical span. Areas are XZ projections, not 3D volumes. Panel c compares half-space margins for 361 diagnostic directions per span; common offsets cancel. Positive values mean that MINVO has more margin in that direction. The two bases represent the exact same curve and the display uses the original XZ axes.')
 
 
+# 函数功能：从实际 WBC 分析表和投影快照绘制图 10，展示模型输入可行域、完整见证残差及力矩占用。
 def inputs(root,out):
     selected=rows(root/'selected_control.csv');bounds=rows(root/'input_bounds.csv');snap=json.loads((root/'input_slice.json').read_text());sw=json.loads((root/'selected_swing.json').read_text());start=sw['start']
     location=f" Selected reference footprint distance to nearest barrier is {sw.get('footprint_distance_m',float('nan')):.3f} m." if 'footprint_distance_m' in sw else ''
@@ -628,6 +631,7 @@ def inputs(root,out):
     save_extended(fig,out/'fig10_real_input_feasibility','Actual Gazebo WBC model snapshots, not hardware measurements. Physical set uses full rigid-body/contact/friction/torque rows, instantaneous motor bounds, fixed baseline body acceleration, contact-force reserve and swing correction reserve. Panel a is a 1D projection (necessary only). Panel b is a ux/uz projection at actual uy, with complete feasible WBC witnesses; adaptive LP support tolerance 1e-6, intersection adds ALL exported safety rows including other legs and available tube/landing constraints. Empty joint set is retained as empty. Panel c reports complete WBC witness residuals in native mixed constraint units, NOT a falsely inferred 3D foot-only polytope residual. Positive residual beyond 1e-5 falsifies membership of this witness; passing is conditional on the model. Panel d uses net model torque before hardware PD compensation, 12 Nm source bound. Actual actuator mismatch and uncertainty calibration are separate requirements. Selection is fixed by selected_swing.json and input_slice.json.'+location)
 
 
+# 函数功能：使用单独选取的 HOCBF 摆动绘制图 11，保留负残差和无激活平面的未观测区间。
 def hocbf(root,out):
     separate=(root/'selected_hocbf.csv').exists()
     control_rows=rows(root/('selected_hocbf.csv' if separate else 'selected_control.csv'))
@@ -642,15 +646,18 @@ def hocbf(root,out):
         failed=np.array([int(r['status']) not in [1,13,15,16] for r in control_rows]);
         ax.scatter(t[failed],columns(control_rows,key)[failed],facecolors='none',edgecolors='#ac3434',s=24,zorder=4,label='Safety entry / solve failed')
         ax.set(ylabel=label,xlabel='Swing time (s)',xlim=(0,sw['end']-sw['start']));ax.legend(loc='lower left',bbox_to_anchor=(0,1.02),frameon=False)
-    save_extended(fig,out/'fig11_hocbf_residual','Selected swing is shown on its original time axis; intervals with no active diagnostic planes are unobserved, not zero. All exported plane states including entry and solve failures are retained. Minima across active geometric planes are envelopes and need not share the minimizing plane. Per-plane values and normals/offsets are in hocbf_planes.csv. The selected crossing swing is recorded separately from the WBC slice if available. h subtracts 1 mm state error, hdot subtracts 0.01 m/s, disturbance support uses 0.5 m/s² and gains 20/20. Panel c is the minimum of all three Bernstein coefficients for a 6 ms zero-order hold, including 20×0.006 sample reserve. Allocated acceleration is computed from full WBC q and Jq+Jdot v; model-valid status is recorded and does not prove applied actuator equivalence. Nonnegative samples cannot prove an uncalibrated global disturbance budget or continuous executed safety.')
+    save_extended(fig,out/'fig11_hocbf_residual','Selected swing is shown on its original time axis; intervals with no active diagnostic planes are unobserved, not zero. All exported plane states including entry and solve failures are retained. Minima across active geometric planes are envelopes and need not share the minimizing plane. Per-plane values and normals/offsets are in hocbf_planes.csv. The selected crossing swing is recorded separately from the WBC slice if available. h subtracts 1 mm state error, hdot subtracts 0.01 m/s, disturbance support uses 0.5 m/s² and gains 20/20. Panel c is the minimum of all three Bernstein coefficients for a 6 ms zero-order hold, including 20×0.006 sample reserve. Allocated acceleration is computed as J times the WBC generalized acceleration plus the exported Pinocchio classical-acceleration bias; model-valid status is recorded and does not prove applied actuator equivalence. Nonnegative samples cannot prove an uncalibrated global disturbance budget or continuous executed safety.')
 
 
+# 函数功能：按输入类型调用扩展图绘制，或选择机制事件绘制轨迹图，再绘制执行对比与触地时序。
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('directory',type=Path,nargs='?',help='Extended experiment data directory');p.add_argument('--extended',type=Path);p.add_argument('--mechanism',type=Path);p.add_argument('--timing-trials',type=Path,nargs='*',default=[]);p.add_argument('--execution-trials',type=Path,nargs='*',default=[]);p.add_argument('--trials',type=Path,nargs='*',default=[]);p.add_argument('--output',type=Path,required=True);p.add_argument('--source-output',type=Path)
     a=p.parse_args();a.output.mkdir(parents=True,exist_ok=True)
     global SOURCE_OUTPUT
     extended=a.extended or a.directory
     if not a.mechanism and not extended:p.error('Supply --mechanism and/or --extended')
+    SOURCE_OUTPUT=a.source_output or (extended or a.mechanism).parent/'analysis'/a.output.name
+    SOURCE_OUTPUT.mkdir(parents=True,exist_ok=True)
     if extended:
         heatmap(extended,a.output);hull_figure(extended,a.output)
         if (extended/'gazebo_pilot.replans.json').exists():runtime(extended,a.output)

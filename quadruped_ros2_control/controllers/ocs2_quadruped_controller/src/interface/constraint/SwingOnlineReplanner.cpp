@@ -10,6 +10,9 @@
 #include <qpOASES.hpp>
 
 namespace ocs2::legged_robot {
+// 阅读主线：实测边界差 → 五次 Hermite 拼接 → 剩余 Z-QP → 走廊/导数/终端复核。
+// admit 在规划侧允许求 QP；instantiate 在实际激活侧只做边界重拼接与认证，不再求轨迹 QP。
+// 此文件节点使用物理时间；走廊 cell 的 start/end 仍按原完整摆动区间归一化。
 namespace {
 PolynomialSegment restrictSegment(PolynomialSegment segment, double lo, double hi) {
     if (lo > segment.start) segment = segment.split(lo).second;
@@ -20,6 +23,8 @@ PolynomialSegment restrictSegment(PolynomialSegment segment, double lo, double h
 // Eq. (37) exactly, in the union of old knots, activation, and correction end.
 // Independent Bezier pieces retain the original physical domain. Their shared
 // endpoint value/velocity/acceleration agree by construction (C2 after activation).
+// 根据原样条的节点、激活点和重接点精确切分，再叠加短时 Hermite 修正。
+// 修正在 activation+delta 时 p/v/a 全部归零，因此可 C2 接回原参考；后续 Z-QP 仍可调整剩余段形状。
 BSpline correctedReference(const BSpline& old, double activation, double end,
                            const Eigen::Matrix<double, 6, 3>& correction, double delta,
                            const TerrainSafetyCorridor& corridor, double swingStart) {
@@ -52,6 +57,8 @@ BSpline correctedReference(const BSpline& old, double activation, double end,
         for (size_t i=1;i<breaks.size();++i)
             pieces.push_back(restrictSegment(segment,breaks[i-1],breaks[i]));
     }
+    // 五次 Bezier 每段六个点，相邻段共用一个端点；内部节点重数为五。
+    // 初始拼接的 C2 来自修正构造，后续优化必须显式维持跨段速度/加速度连续。
     const int n = 5 * pieces.size() + 1;
     Eigen::MatrixXd controls(n, 3);
     Eigen::VectorXd knots(n + 6);
@@ -77,6 +84,8 @@ BSpline correctedReference(const BSpline& old, double activation, double end,
 // and touchdown are preserved; every position/derivative row is checked again.
 // The objective pulls the free controls toward the old reference, rather than
 // resampling the candidate into a different spline space.
+// 在候选自己的精确分段空间内优化中间 Z 修正，固定激活端和落足端各三个控制点。
+// XY、两端 p/v/a 不变；几何走廊、导数、不确定性预留和可选 IK 区间共同构成硬约束。
 bool refineCandidate(BSpline& candidate, const BSpline& old, const TerrainSafetyCorridor& corridor,
                      const SwingReplanConfig& config, std::string& failure,
                      const std::function<Eigen::Vector2d(double,const Eigen::Vector3d&)>& workspace) {
@@ -125,6 +134,7 @@ bool refineCandidate(BSpline& candidate, const BSpline& old, const TerrainSafety
         }
         rows.push_back(std::move(freeRow)); lower.push_back(lo); upper.push_back(hi);rowKinds.push_back(rowKind);
     };
+    // 三维走廊先算当前候选的剩余裕量 slack，再提取 Z 列约束修正量，不能把 slack 当绝对高度。
     const auto constraints = corridorControlPointConstraints(corridor);
     Eigen::VectorXd q(3*n); q << controls.col(0), controls.col(1), controls.col(2);
     const Eigen::VectorXd slack = constraints.b - constraints.A * q;
@@ -154,6 +164,7 @@ bool refineCandidate(BSpline& candidate, const BSpline& old, const TerrainSafety
             add(basis.row(i),bounds[0]-point.z(),bounds[1]-point.z());
         }
     }
+    // 将激活状态的不确定性映射为 Hermite 控制点族；QP 的导数边界先扣除族半径，给实际激活留余量。
     const double activation=segments.front().start;
     const double delta=std::min(config.correctionDuration,segments.back().end-activation);
     Eigen::Matrix<double,6,3> hermite=Eigen::Matrix<double,6,3>::Zero();
@@ -194,6 +205,7 @@ bool refineCandidate(BSpline& candidate, const BSpline& old, const TerrainSafety
             if (order == 1) velocity = derivative;
             if (order == 2) acceleration = derivative;
         }
+        // 分段位置由共用端点保持；另外令两侧一阶、二阶导数相等，确保优化后仍为 C2。
         if (previousVelocity.size() && segment.start==whole.start) {
             rowKind="continuity";
             Eigen::RowVectorXd row = previousVelocity.bottomRows(1)-velocity.topRows(1);
@@ -220,6 +232,7 @@ bool refineCandidate(BSpline& candidate, const BSpline& old, const TerrainSafety
     using Vector = Eigen::Matrix<qpOASES::real_t, Eigen::Dynamic, 1>;
     if (!fixedRowsFeasible) { failure=fixedRowFailure; return false; }
     if (freeVariables==0) return true;
+    // 目标同时跟踪状态匹配后的候选和旧执行参考；再加入按物理导数上限归一化的运动差代价。
     Matrix H = (config.nominalTrackingWeight + config.previousTrackingWeight) *
         Matrix::Identity(freeVariables,freeVariables);
     Matrix A(rows.size(),freeVariables);
@@ -259,6 +272,7 @@ bool refineCandidate(BSpline& candidate, const BSpline& old, const TerrainSafety
     options.terminationTolerance=solverTolerance;
     options.enableEqualities=qpOASES::BT_TRUE; problem.setOptions(options);
     qpOASES::int_t budget=200;
+    // 一次 QP 求解只修改自由 Z 控制点；失败原因向上传递，调用方保留原执行参考。
     const auto status=problem.init(H.data(),g.data(),A.data(),variableLower.data(),variableUpper.data(),lb.data(),ub.data(),budget);
     if (const char* directory=std::getenv("SWING_REPLAN_QP_DIAGNOSTICS")) {
         static size_t diagnostic=0;
@@ -331,12 +345,16 @@ void SwingOnlineReplanner::reject(SwingReplanOutcome outcome) {
     }
 }
 
+// 五次 Hermite 修正的六个 Bernstein 控制点：起端匹配 dp/dv/da，末端三个零点确保修正 p/v/a 归零。
+// delta 越短，同样状态差所需的速度/加速度/jerk 越大，可能因此触碰导数上限。
 void SwingOnlineReplanner::correctionControlPoints(double delta, const Eigen::Vector3d& dp,
         const Eigen::Vector3d& dv, const Eigen::Vector3d& da, std::vector<Eigen::Vector3d>& controls) {
     controls = {dp, dp + delta / 5.0 * dv, dp + 2.0 * delta / 5.0 * dv + delta * delta / 20.0 * da,
                 Eigen::Vector3d::Zero(), Eigen::Vector3d::Zero(), Eigen::Vector3d::Zero()};
 }
 
+// 先考虑激活状态引起的 XY 偏移再选择障碍分离面，避免先按旧 XY 选面后只能改 Z 而无解。
+// 几何构建临时归一化到剩余段，返回前换回原摆动相位并重建对原控制点的映射。
 TerrainSafetyCorridor SwingOnlineReplanner::buildStateMatchedCorridor(const TerrainInterface& terrain,
         const BSpline& old, const CorridorConfig& geometry, int subdivisions, TerrainMapTiming map,
         double swingStart, double activation, double end, const Eigen::Vector3d& position,
@@ -378,6 +396,7 @@ TerrainSafetyCorridor SwingOnlineReplanner::buildStateMatchedCorridor(const Terr
     return remapCorridor(old, corridor, swingStart, end);
 }
 
+// 保持已有半空间不变，仅把每个 cell 按候选节点精确切分，更新“候选控制点→凸包顶点”的线性映射。
 TerrainSafetyCorridor SwingOnlineReplanner::remapCorridor(const BSpline& reference,
         const TerrainSafetyCorridor& corridor, double swingStart, double swingEnd) {
     TerrainSafetyCorridor result = corridor;
@@ -419,6 +438,7 @@ bool SwingOnlineReplanner::validate(const BSpline& candidate, const TerrainSafet
     Eigen::VectorXd q(controls.size());
     q << controls.col(0), controls.col(1), controls.col(2);
     if (!q.allFinite()) return reject("candidate controls are not finite");
+    // 连续几何检查用全部凸包顶点的最大平面违约；随后用 Bernstein 导数凸包检查总轨迹导数。
     const double violation=(constraints.A*q-constraints.b).maxCoeff();
     if (violation>1e-8) return reject("candidate hull residual="+std::to_string(violation));
     for (const auto& whole : extractPolynomialSegments(candidate)) {
@@ -441,6 +461,8 @@ bool SwingOnlineReplanner::validate(const BSpline& candidate, const TerrainSafet
     return true;
 }
 
+// 实际激活检查：按当前测量 p/v/a 重拼接规划候选，检查中心曲线及整个误差盒映射出的曲线族。
+// 即使规划时 admit 成功，运输期间状态改变也可能使此处拒绝。
 SwingReplanDecision SwingOnlineReplanner::instantiate(const BSpline& planned,
         const TerrainSafetyCorridor& corridor, double start, double activation, double end,
         const Eigen::Vector3d& position, const Eigen::Vector3d& velocity,
@@ -466,6 +488,8 @@ SwingReplanDecision SwingOnlineReplanner::instantiate(const BSpline& planned,
     const auto controls=result.candidate.getControlPoints();
     // All members have this exact knot vector. Nine independent box directions
     // suffice: support of a linear row is sum_j |row * direction_j|.
+    // p/v/a 各三个轴共九个独立误差方向。线性约束的最坏增量为各方向投影绝对值之和，
+    // 无需枚举误差盒的全部角点，也不是只验证一次无误差轨迹。
     std::vector<Eigen::MatrixXd> directions;
     const double radii[]={config_.positionUncertainty,config_.velocityUncertainty,config_.disturbanceBound};
     Eigen::MatrixXd effects=Eigen::MatrixXd::Zero(controls.rows(),3);
@@ -493,6 +517,7 @@ SwingReplanDecision SwingOnlineReplanner::instantiate(const BSpline& planned,
         Eigen::VectorXd dq(direction.size());dq<<direction.col(0),direction.col(1),direction.col(2);
         support+=(rows.A*dq).cwiseAbs();
     }
+    // 几何族准入：中心轨迹的平面占用 + 最坏误差支持量 <= 规划边界。
     if ((rows.A*q+support-rows.b).maxCoeff()>1e-8) {
         result.reason="activation family geometry"; return result;
     }
@@ -529,6 +554,8 @@ SwingReplanDecision SwingOnlineReplanner::admit(const BSpline& old, const Terrai
     SwingReplanDecision result;
     result.activation = activation;
     result.end = end;
+    // 准入入口先做廉价门槛：开关、剩余时间、参考覆盖、走廊、落足速度和测量偏差。
+    // attempts 是执行中摆动的更新尝试次数，不是整机试验轮数或所有 MPC 周期数。
     if (!config_.enabled) return result;
     ++stats_.attempts;
     auto rejected = [&](SwingReplanOutcome outcome, const char* reason) {
@@ -565,6 +592,8 @@ SwingReplanDecision SwingOnlineReplanner::admit(const BSpline& old, const Terrai
     const auto oldSegments = extractPolynomialSegments(old);
     const double rejoin = activation + delta;
     result.availableMargin = std::numeric_limits<double>::infinity();
+    // 在 Hermite 修正窗与走廊的交集上预留未消耗几何裕量及传播误差；其他剩余区间也保留原约束。
+    // 这些预留最终作为更紧的平面行进入 refineCandidate，而非只靠一个标量裕量判断。
     auto admissionCorridor = corridor;
     admissionCorridor.cells.clear();
     for (const auto& cell : corridor.cells) {
@@ -614,6 +643,7 @@ SwingReplanDecision SwingOnlineReplanner::admit(const BSpline& old, const Terrai
     if (admissionCorridor.cells.empty())
         return rejected(SwingReplanOutcome::RejectedCorridor, "correction has no certified interval");
     admissionCorridor.cells.insert(admissionCorridor.cells.end(), corridor.cells.begin(), corridor.cells.end());
+    // 候选构造后：重映射走廊 → 约束 QP 修正 → 全行与导数复核 → 固定落足 p/v/a 复核。
     const auto candidateCorridor = remapCorridor(result.candidate, admissionCorridor, swingStart, end);
     std::string refinementFailure;
     if (!refineCandidate(result.candidate, old, candidateCorridor, config_, refinementFailure, workspace))
@@ -625,6 +655,7 @@ SwingReplanDecision SwingOnlineReplanner::admit(const BSpline& old, const Terrai
         (result.candidate.getVelocity(end) - old.getVelocity(end)).norm() > 1e-7 ||
         (result.candidate.getAcceleration(end) - old.getAcceleration(end)).norm() > 1e-6)
         return rejected(SwingReplanOutcome::RejectedTerminal, "touchdown state changed");
+    // 此处仅表示规划侧准入；执行层仍会检查实际激活状态、当前地图以及 WBC 联合可行性。
     result.outcome = SwingReplanOutcome::Admitted;
     ++stats_.admitted;
     return result;

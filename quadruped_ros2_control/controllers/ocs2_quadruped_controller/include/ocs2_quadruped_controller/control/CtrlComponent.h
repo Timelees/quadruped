@@ -5,6 +5,7 @@
 #ifndef CTRLCOMPONENT_H
 #define CTRLCOMPONENT_H
 #include <memory>
+#include <functional>
 #include <string>
 #include <ocs2_mpc/SystemObservation.h>
 #include <ocs2_quadruped_controller/estimator/StateEstimateBase.h>
@@ -81,6 +82,11 @@ namespace ocs2::legged_robot
         std::vector<std::string> joint_names_;
         std::vector<std::string> feet_names_;
         std::string robot_pkg_;
+
+        // Opt-in test scheduler; normal hardware/Gazebo keeps the MPC thread.
+        bool synchronous_simulation_mpc_ = false;
+        double next_simulation_mpc_time_ = 0.0;
+        std::function<void()> advance_mpc_;
 
         // Nonlinear MPC
         benchmark::RepeatedTimer mpc_timer_;

@@ -67,6 +67,11 @@ class ElevationMap {
   bool add(const PointCloudType::Ptr pointCloud, Eigen::VectorXf& pointCloudVariances, const rclcpp::Time& timeStamp,
            const Eigen::Affine3d& transformationSensorToMap);
 
+  // Collision-only upper bounds from complete organized-depth pixel tiles.
+  // Does not create elevation samples or supporting terrain.
+  void addDepthVisibility(const PointCloudType& cloud, const Eigen::Affine3d& sensorToMap,
+                          const Eigen::Matrix<double,6,6>& poseCovariance, double sensorLeverArm);
+
   /*!
    * Update the elevation map with variance update data.
    * @param varianceUpdate the variance update in vertical direction.
@@ -337,6 +342,8 @@ class ElevationMap {
   double increaseHeightAlpha_;
   double fuseSubmapHeightOffset_{0.0};
   double elevationClampThreshold_{0.0};  // Clamp elevation to 0 when |elevation| < threshold
+  bool depthVisibilityEnabled_{false};
+  double depthVisibilityNear_{.05}, depthVisibilityError_{.001};
 
   // 性能分析定时器
   Timer addPointTimer_;

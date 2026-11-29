@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# 文件功能：独立复算机制事件，与 C++ 采样核对样条值、终端边界和 MINVO 证书。
+# 输入输出：输入机制目录；输出 independent_audit.json，包含完整剩余曲线与半空间违反复核。
 """Cross-check independently evaluated logged splines against native C++ samples."""
 import argparse
 import csv
@@ -9,6 +11,7 @@ from plot_figures import evaluate, clearance
 from audit_sweep_clearance import audit, spline_segments
 
 
+# 函数功能：对机制事件复算样条，与 C++ trace 核对，检查固定终端、完整曲线和 MINVO 平面约束并写报告。
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('mechanism',type=Path);a=p.parse_args()
     events=[json.loads(s) for s in (a.mechanism/'mechanism_events.jsonl').read_text().splitlines()]

@@ -14,6 +14,7 @@
 #include <Eigen/Dense>
 
 #include "elevation_mapping/ElevationMap.hpp"
+#include "elevation_mapping/DepthVisibility.hpp"
 #include "elevation_mapping/ElevationMapFunctors.hpp"
 #include "elevation_mapping/PointXYZRGBConfidenceRatio.hpp"
 #include "elevation_mapping/WeightedEmpiricalCumulativeDistributionFunction.hpp"
@@ -55,6 +56,12 @@ ElevationMap::ElevationMap(std::shared_ptr<rclcpp::Node> nodeHandle)
       increaseHeightAlpha_(1.0) {
   rawMap_.setBasicLayers({"elevation", "variance"});
   fusedMap_.setBasicLayers({"elevation", "upper_bound", "lower_bound"});
+  depthVisibilityEnabled_=nodeHandle_->declare_parameter("depth_visibility_enabled",false);
+  depthVisibilityNear_=nodeHandle_->declare_parameter("depth_visibility_near",.05);
+  depthVisibilityError_=nodeHandle_->declare_parameter("depth_visibility_error",.001);
+  if (!std::isfinite(depthVisibilityNear_) || depthVisibilityNear_<=0. ||
+      !std::isfinite(depthVisibilityError_) || depthVisibilityError_<0.)
+    throw std::invalid_argument("Invalid organized-depth visibility calibration.");
   clear();
 
   elevationMapFusedPublisher_ = nodeHandle_->create_publisher<grid_map_msgs::msg::GridMap>("elevation_map", 1);
@@ -68,6 +75,48 @@ ElevationMap::ElevationMap(std::shared_ptr<rclcpp::Node> nodeHandle)
 }
 
 ElevationMap::~ElevationMap() = default;
+
+void ElevationMap::addDepthVisibility(const PointCloudType& cloud, const Eigen::Affine3d& sensorToMap,
+                                     const Eigen::Matrix<double,6,6>& poseCovariance, double sensorLeverArm) {
+  boost::recursive_mutex::scoped_lock lock(rawMapMutex_);
+  if (!depthVisibilityEnabled_) return;
+  const std::string layer="elevation_visibility_upper";
+  if (!rawMap_.exists(layer)) rawMap_.add(layer);
+  rawMap_.clear(layer); // a new image must not refresh old free-space evidence
+  if (!poseCovariance.allFinite() ||
+      !std::isfinite(sensorLeverArm) || sensorLeverArm<0.) return;
+  const Eigen::Matrix<double,6,6> covariance=.5*(poseCovariance+poseCovariance.transpose());
+  const Eigen::SelfAdjointEigenSolver<Eigen::Matrix<double,6,6>> solver(covariance);
+  if (solver.info()!=Eigen::Success || solver.eigenvalues().minCoeff()<-1e-10) return;
+  const double positionError=3.*std::sqrt(std::max(0.,covariance.topLeftCorner<3,3>().trace()));
+  const double angleError=3.*std::sqrt(std::max(0.,covariance.bottomRightCorner<3,3>().trace()));
+  // Pixel footprints and the camera near plane are sensor calibration, not
+  // obstacle-height assumptions. Unorganized sensors leave this layer unknown.
+  const double nearDepth=depthVisibilityNear_, depthError=depthVisibilityError_;
+  const double resolution=rawMap_.getResolution();
+  // Two fixed image scales retain depth edges without stitching disjoint rays
+  // into an unobserved free cell. Each accepted cell fits one complete tile.
+  for (unsigned pixels:{32u,64u})
+    for (unsigned row=0;row+pixels<=cloud.height;row+=pixels)
+      for (unsigned col=0;col+pixels<=cloud.width;col+=pixels) {
+        DepthFreeFrustum frustum;
+        if (!depthFreeFrustum(cloud,row,col,pixels,sensorToMap,nearDepth,depthError,frustum)) continue;
+        const double error=depthError+positionError+(frustum.maxRange+sensorLeverArm)*angleError;
+        const Eigen::Vector2d mapHalf=.5*rawMap_.getLength().matrix()-Eigen::Vector2d::Constant(1e-9);
+        const Eigen::Vector2d lo=frustum.minXY.cwiseMax(rawMap_.getPosition()-mapHalf);
+        const Eigen::Vector2d hi=frustum.maxXY.cwiseMin(rawMap_.getPosition()+mapHalf);
+        if ((lo.array()>=hi.array()).any()) continue;
+        bool success=false;
+        const grid_map::SubmapGeometry region(rawMap_,.5*(lo+hi),(hi-lo).array(),success);
+        if (!success) continue;
+        for (grid_map::SubmapIterator cell(region);!cell.isPastEnd();++cell) {
+          grid_map::Position centre;rawMap_.getPosition(*cell,centre);
+          const double height=frustum.cellHeight(centre,.5*resolution,error);
+          auto& upper=rawMap_.at(layer,*cell);
+          if (std::isfinite(height) && (!std::isfinite(upper) || height<upper)) upper=height;
+        }
+      }
+}
 
 bool ElevationMap::add(const PointCloudType::Ptr pointCloud, Eigen::VectorXf& pointCloudVariances, const rclcpp::Time& timestamp,
                        const Eigen::Affine3d& transformationSensorToMap) {

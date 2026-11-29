@@ -1,6 +1,8 @@
 #include <ocs2_quadruped_controller/interface/constraint/SwingTrajectoryPlanner.h>
 #include <ocs2_quadruped_controller/interface/constraint/SwingTrajectoryQPOptimizer.h>
 #include <yaml-cpp/yaml.h>
+#include <ament_index_cpp/get_package_share_directory.hpp>
+#include <minvo_test/scene_planner.h>
 
 #include <algorithm>
 #include <chrono>
@@ -30,30 +32,6 @@ Box box(const YAML::Node& row) {
     if (b.x1 <= b.x0 || b.y1 <= b.y0 || b.z < 0) throw std::invalid_argument("Invalid box dimensions");
     return b;
 }
-// Test-only policy: virtual occupied columns encode the explicitly requested crossing floor.
-// Physical output is independently certified against the unmodified elevation map.
-class CrossingTerrain final : public TerrainInterface {
-   public:
-    CrossingTerrain(std::shared_ptr<TerrainInterface> terrain, std::vector<Box> bands)
-        : terrain_(std::move(terrain)), bands_(std::move(bands)) {}
-    double getHeight(double x, double y) const override {
-        double h = terrain_->getHeight(x, y);
-        for (const auto& b : bands_)
-            if (x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1) h = std::max(h, b.z);
-        return h;
-    }
-    std::vector<TerrainPrism> getPrisms(const Eigen::Vector2d& lo, const Eigen::Vector2d& hi) const override {
-        auto result = terrain_->getPrisms(lo, hi);
-        for (const auto& b : bands_)
-            if (hi.x() >= b.x0 && lo.x() <= b.x1 && hi.y() >= b.y0 && lo.y() <= b.y1)
-                result.push_back({{b.x0, b.y0}, {b.x1, b.y1}, b.z});
-        return result;
-    }
-
-   private:
-    std::shared_ptr<TerrainInterface> terrain_;
-    std::vector<Box> bands_;
-};
 visualization_msgs::msg::Marker marker(const std::string& ns, int id, int type, const std::string& frame) {
     visualization_msgs::msg::Marker m;
     m.header.frame_id = frame;
@@ -79,9 +57,19 @@ int main(int argc, char** argv) {
         if (argc < 3)
             throw std::invalid_argument("Usage: minvo_scene CONFIG.yaml DATA_DIRECTORY [--export-only]");
         const auto config = YAML::LoadFile(argv[1]);
-        const bool exportOnly = argc == 4 && std::string(argv[3]) == "--export-only";
+        bool exportOnly = false;
+        std::string task = ament_index_cpp::get_package_share_directory("cyberdog_description") + "/config/ocs2/task.info";
+        for (int i = 3; i < argc; ++i) {
+            const std::string arg = argv[i];
+            if (arg == "--export-only") exportOnly = true;
+            else if (arg == "--task" && i + 1 < argc) task = argv[++i];
+            else throw std::invalid_argument("Unknown argument: " + arg);
+        }
+        auto controller = loadSwingTrajectorySettings(task, "swing_trajectory_config", false);
+
         const std::filesystem::path out(argv[2]);
         std::filesystem::create_directories(out);
+        std::filesystem::copy_file(task, out / "task.info", std::filesystem::copy_options::overwrite_existing);
         std::filesystem::copy_file(argv[1], out / "config.yaml",
                                    std::filesystem::copy_options::overwrite_existing);
         const std::string frame = config["frame"].as<std::string>();
@@ -126,7 +114,6 @@ int main(int argc, char** argv) {
         auto physical = std::make_shared<GridMapTerrainInterface>(mapData, "elevation");
         std::vector<Box> bands;
         for (const auto& row : config["crossing_bands"]) bands.push_back(box(row));
-        auto crossing = std::make_shared<CrossingTerrain>(physical, bands);
         const double radius = config["foot_radius"].as<double>();
         std::ofstream curves(out / "trajectories.csv"), hulls(out / "hulls.csv"),
             metrics(out / "metrics.csv"), splineControls(out / "spline_controls.csv"),
@@ -134,7 +121,7 @@ int main(int argc, char** argv) {
         curves << "swing,method,t,x,y,z,vz,az,surface_z,required_z\n" << std::setprecision(12);
         hulls << "swing,method,basis,span,start,end,vertex,x,y,z\n" << std::setprecision(12);
         metrics << "swing,method,valid,certificate,min_clearance,reference_clearance,endpoint_error,"
-                   "objective,planning_ms,gap_min_bottom,crossing_violation,reference_certificate\n"
+                   "reference_deviation_sq,planning_ms,gap_min_bottom,crossing_violation,reference_certificate\n"
                 << std::setprecision(12);
         splineControls << "swing,method,index,x,y,z_minus_radius\n" << std::setprecision(12);
         knots << "swing,method,index,knot\n" << std::setprecision(12);
@@ -224,13 +211,12 @@ int main(int argc, char** argv) {
                 if (continuity < 2 || positionGap > 1e-6 || velocityGap > 1e-5 || accelerationGap > 1e-3)
                     throw std::runtime_error("Swing spline failed C2 continuity check");
                 auto line = marker(method, swingId, visualization_msgs::msg::Marker::LINE_STRIP, frame);
-                line.color.r = method == "reference" ? .95 : method == "Bezier" ? 1.0 : .05;
-                line.color.g = method == "reference" ? .08 : method == "Bezier" ? .55 : .75;
-                line.color.b = method == "MINVO" ? .12 : method == "MINVO_geometry" ? .9 : .05;
-                if (method == "MINVO_geometry") {
-                    line.color.r = .1;
-                    line.color.g = .45;
-                }
+                const Eigen::Vector3d rgb = method == "reference" ? Eigen::Vector3d(236, 38, 52) :
+                    method == "MINVO" ? Eigen::Vector3d(38, 118, 153) :
+                    method == "Bezier" ? Eigen::Vector3d(239, 154, 35) : Eigen::Vector3d(8, 165, 50);
+                line.color.r = rgb.x() / 255.;
+                line.color.g = rgb.y() / 255.;
+                line.color.b = rgb.z() / 255.;
                 for (int i = 0; i <= 600; ++i) {
                     double t = duration * i / 600.0;
                     auto p = spline.getPosition(t);
@@ -269,22 +255,16 @@ int main(int argc, char** argv) {
                 }
             };
             exportCurve(reference, "reference");
-            for (const auto& method : bands.empty()
-                                          ? std::vector<std::string>{"Bezier", "MINVO"}
-                                          : std::vector<std::string>{"Bezier", "MINVO_geometry", "MINVO"}) {
-                SwingTrajectoryQpConfig settings;
-                settings.geometryMode =
-                    method == "Bezier" ? SwingGeometryMode::Bezier : SwingGeometryMode::Minvo;
-                settings.numCurveSamples = config["optimizer"]["samples"].as<int>();
-                settings.numControlPoints = config["optimizer"]["control_points"].as<int>();
-                settings.groundClearance = config["optimizer"]["clearance"].as<double>();
-                settings.subdivisionsPerSpan = config["optimizer"]["subdivisions"].as<int>();
-                settings.footRadius = radius;
-                auto model = method == "MINVO_geometry" ? std::shared_ptr<TerrainInterface>(physical)
-                                                        : std::shared_ptr<TerrainInterface>(crossing);
-                SwingTrajectoryQpOptimizer optimizer(settings, model);
+            controller.footRadius = radius;
+            controller.swingHeight = refConfig["swing_height"].as<double>();
+            controller.swingTimeScale = refConfig["swing_time_scale"].as<double>();
+            controller.terrainQpConfig.footRadius = radius;
+            controller.terrainQpConfig.corridorConfig.footRadius = radius;
+            // The paper output is the controller's MINVO planner on physical terrain.
+            // Crossing bands remain a legacy diagnostic, not an extra planning obstacle.
+            for (const std::string method : {"MINVO"}) {
                 auto before = std::chrono::steady_clock::now();
-                auto result = optimizer.optimizeSwingTrajectory(reference, 0, duration, start, goal);
+                auto result = minvo_test::planSwing(controller, physical, reference, duration);
                 const double ms =
                     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - before)
                         .count();
@@ -311,11 +291,11 @@ int main(int argc, char** argv) {
                     exportCurve(*result.bspline, method);
                 }
                 bool valid = result.valid() && cert.status == CollisionStatus::ProvenSafe &&
-                             (method == "MINVO_geometry" || crossingViolation <= 1e-7);
+                             result.corridorCertified;
                 allValid &= valid;
                 metrics << swingId << ',' << method << ',' << valid << ',' << static_cast<int>(cert.status)
                         << ',' << clearance << ',' << referenceClearance << ',' << error << ','
-                        << result.correctionCost << ',' << ms << ','
+                        << result.referenceDeviation << ',' << ms << ','
                         << (std::isfinite(gapBottom) ? gapBottom : NAN) << ',' << crossingViolation << ','
                         << static_cast<int>(referenceCertificate.status) << '\n';
                 std::cout << "swing " << swingId << ' ' << method << " valid=" << valid
