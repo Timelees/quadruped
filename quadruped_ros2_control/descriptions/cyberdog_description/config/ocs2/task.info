@@ -27,7 +27,7 @@ swing_trajectory_config
   trackingPositionErrorGain     1.5 // 足端速度误差反馈增益 [1/s]。降低以减少摆动冲击和侧翻
   trackingVerticalHardConstraint true
   trackingVerticalErrorGain     20.0
-  useTerrainPlanning            false  // 启用地形规划
+  useTerrainPlanning            true  // 启用地形规划
   terrainGeometryMode           2    // 0: discrete ablation, 1: Bezier, 2: MINVO
   terrainNumCurveSamples        60
   terrainSubdivisionsPerSpan     4    // 保持在线规划预算；MINVO约束仍覆盖整个多项式段
@@ -58,7 +58,7 @@ swing_trajectory_config
 
   ; 三维地形安全走廊：固定XY，MINVO整段约束，球心坐标 ----
   ; 非接触认证区间由 corridorContactPhase 给出；起落脚仍用原有接触过渡约束。
-  terrainSafetyCorridorEnabled   false   // 启用地形安全走廊
+  terrainSafetyCorridorEnabled   true   // 启用地形安全走廊
   corridorLateralExtent          0.15 // 每段路径横向扩展 [m]
   corridorLongitudinalExtent     0.04 // 每段路径前后扩展 [m]
   corridorVerticalExtent         0.16 // 摆动共享高度搜索范围；需要覆盖14cm障碍 [m]
@@ -72,7 +72,7 @@ swing_trajectory_config
   ; corridorFootRadius / corridorTrackingMargin 默认沿用 footRadius / terrainTrackingMargin
 
   ; P0.1: measured-state correction + exact MINVO admission, fixed touchdown.
-  swingOnlineReplanEnabled       false    // 启用摆动轨迹在线优化
+  swingOnlineReplanEnabled       true    // 启用摆动轨迹在线优化
   swingReplanDirectTestOnly       false // bypass state admission ONLY for controlled ablation
   swingReplanNominalTrackingWeight  0.15
   swingReplanPreviousTrackingWeight 1.0
@@ -93,8 +93,8 @@ swing_trajectory_config
   swingReplanDisturbanceBound     0.5
 
   ; P0.2–P0.4 execution filter. Disable the tube independently for ablation.
-  safetyFilterEnabled            false    // 启用HOCBF安全过滤器
-  safetyFilterTubeEnabled        false    // 启用误差管
+  safetyFilterEnabled            true    // 启用HOCBF安全过滤器
+  safetyFilterTubeEnabled        true    // 启用误差管
   safetyFilterHocbfGain1          20.0
   safetyFilterHocbfGain2          20.0
   safetyFilterDisturbanceBound    0.5
