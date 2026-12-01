@@ -1,8 +1,15 @@
+#include <pinocchio/fwd.hpp>
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
 #include <ocs2_mpc/MRT_BASE.h>
+#include <ocs2_centroidal_model/FactoryFunctions.h>
+#include <ocs2_core/misc/LoadData.h>
+#include <boost/filesystem/path.hpp>
 #include <gz_quadruped_hardware/actuator.hpp>
+#include <pinocchio/algorithm/frames.hpp>
+#include <pinocchio/algorithm/rnea.hpp>
+#include "ocs2_quadruped_controller/wbc/WeightedWbc.h"
 #include "ocs2_quadruped_controller/interface/constraint/SwingTrajectoryPlanner.h"
 #include "ocs2_quadruped_controller/perceptive/synchronize/PlanarTerrainReceiver.h"
 #include "ocs2_quadruped_controller/perceptive/interface/ConvexRegionSelector.h"
@@ -11,6 +18,14 @@ using namespace ocs2;
 using namespace ocs2::legged_robot;
 namespace {
 void require(bool value,const char* message) { if (!value) throw std::runtime_error(message); }
+class WbcDynamicsProbe final : public WbcBase {
+ public:
+    using WbcBase::WbcBase;
+    using WbcBase::formulateFloatingBaseEomTask;
+    const auto& position() const { return q_measured_; }
+    const auto& velocity() const { return v_measured_; }
+    vector_t footAcceleration(const vector_t& qdd) const { return j_ * qdd + foot_acceleration_bias_; }
+};
 class Flat final : public TerrainInterface {
  public:
     double height=0.0;
@@ -351,6 +366,179 @@ void actuatorCheck() {
     }
     require(motor.GetTorque(12,40)==0 && motor.GetTorque(-12,40)==-12,"TN quadrant bounds");
 }
+void noninterveningSafetyCheck() {
+    const auto robot = boost::filesystem::path(__FILE__).parent_path().parent_path()
+        .parent_path().parent_path() / "descriptions/cyberdog_description";
+    const auto task = (robot / "config/ocs2/task.info").string();
+    const std::vector<std::string> joints{
+        "FL_hip_joint", "FL_thigh_joint", "FL_calf_joint",
+        "FR_hip_joint", "FR_thigh_joint", "FR_calf_joint",
+        "RL_hip_joint", "RL_thigh_joint", "RL_calf_joint",
+        "RR_hip_joint", "RR_thigh_joint", "RR_calf_joint"};
+    const std::vector<std::string> feet{"FL_foot", "FR_foot", "RL_foot", "RR_foot"};
+    auto pinocchio = centroidal_model::createPinocchioInterface((robot / "urdf/robot.urdf").string(), joints);
+    const auto info = centroidal_model::createCentroidalModelInfo(pinocchio,
+        centroidal_model::loadCentroidalType(task), centroidal_model::loadDefaultJointState(12,
+            (robot / "config/ocs2/reference.info").string()), feet, {});
+    CentroidalModelPinocchioMapping mapping(info);
+    PinocchioEndEffectorKinematics kinematics(pinocchio, mapping, feet);
+    vector_t state = vector_t::Zero(info.stateDim);
+    loadData::loadEigenMatrix(task, "initialState", state);
+    vector_t measured = vector_t::Zero(2 * info.generalizedCoordinatesNum);
+    measured.head<3>() = state.segment<3>(9);
+    measured.segment<3>(3) = state.segment<3>(6);
+    measured.segment(6, 12) = state.tail(12);
+    {
+        // Check nonzero floating-base rotation against both classical FK and
+        // an independent central difference of world foot velocity.
+        WbcDynamicsProbe probe(pinocchio, info, kinematics);
+        probe.loadTasksSetting(task, false);
+        auto sensed = measured;
+        sensed.head<3>() << .3, -.2, .15;
+        sensed.segment<3>(info.generalizedCoordinatesNum) << .7, -.4, .6;
+        sensed.segment<3>(info.generalizedCoordinatesNum + 3) << .1, -.2, .05;
+        sensed.tail(12) = vector_t::LinSpaced(12, -.8, 1.1);
+        probe.update(state, vector_t::Zero(info.inputDim), sensed, 9, .005);
+        const auto q = probe.position(), v = probe.velocity();
+        const vector_t qdd = vector_t::LinSpaced(info.generalizedCoordinatesNum, -.6, .4);
+        const auto acceleration = probe.footAcceleration(qdd);
+        auto check = pinocchio;
+        pinocchio::forwardKinematics(check.getModel(), check.getData(), q, v, qdd);
+        for (size_t leg = 0; leg < 4; ++leg) {
+            const vector3_t expected = pinocchio::getFrameClassicalAcceleration(check.getModel(), check.getData(),
+                info.endEffectorFrameIndices[leg], pinocchio::LOCAL_WORLD_ALIGNED).linear();
+            require((acceleration.segment<3>(3 * leg) - expected).norm() < 1e-9,
+                "WBC foot acceleration omitted floating-base classical bias");
+        }
+        constexpr double dt = 1e-6;
+        Eigen::Matrix<double, 3, 4> before, after;
+        for (int sign : {-1, 1}) {
+            const vector_t sampleQ = q + sign * dt * v + .5 * dt * dt * qdd;
+            const vector_t sampleV = v + sign * dt * qdd;
+            pinocchio::forwardKinematics(check.getModel(), check.getData(), sampleQ, sampleV);
+            for (size_t leg = 0; leg < 4; ++leg)
+                (sign < 0 ? before : after).col(leg) = pinocchio::getFrameVelocity(check.getModel(), check.getData(),
+                    info.endEffectorFrameIndices[leg], pinocchio::LOCAL_WORLD_ALIGNED).linear();
+        }
+        for (size_t leg = 0; leg < 4; ++leg)
+            require((acceleration.segment<3>(3 * leg) - (after.col(leg) - before.col(leg)) / (2 * dt)).norm() < 1e-7,
+                "WBC foot acceleration differs from world velocity derivative");
+        vector_t expectedBias = pinocchio::nonLinearEffects(check.getModel(), check.getData(), q, v);
+        for (Eigen::Index joint = 6; joint < expectedBias.size(); ++joint)
+            expectedBias[joint] += .05 * v[joint] + .30 * std::tanh(v[joint] / .10);
+        require((probe.formulateFloatingBaseEomTask().b_ + expectedBias).norm() < 1e-9,
+            "Nominal WBC and execution prediction use different passive resistance");
+    }
+    int unavailable = 0;
+    for (size_t mode : {size_t(6), size_t(9)}) for (double error : {-.04, 0., .04}) {
+        auto desired = state;
+        desired.tail(12).array() += error;
+        vector_t input = vector_t::Zero(info.inputDim);
+        const auto contact = modeNumber2StanceLeg(mode);
+        for (int leg = 0; leg < 4; ++leg)
+            if (contact[leg]) input[3*leg+2] = info.robotMass*9.81/2;
+        WeightedWbc nominal(pinocchio, info, kinematics), filtered(pinocchio, info, kinematics);
+        nominal.loadTasksSetting(task, false);
+        filtered.loadTasksSetting(task, false);
+        nominal.setActuatorState(vector_t::Zero(12), vector_t::Zero(12), 40., 1.5);
+        filtered.setActuatorState(vector_t::Zero(12), vector_t::Zero(12), 40., 1.5);
+        // Nonbinding obstacle rows must not trigger a repair of the predicted
+        // contact forces or current slew by changing otherwise safe swing axes.
+        filtered.setSwingSafetyCallback([](size_t, const vector3_t&, const vector3_t&, const vector3_t&) {
+            SafetyFilterResult result;
+            result.status = SafetyFilterStatus::GeometryOnly;
+            result.accelerationA.resize(6, 3);
+            result.accelerationA << matrix_t::Identity(3, 3), -matrix_t::Identity(3, 3);
+            result.accelerationB = vector_t::Constant(6, 1e6);
+            result.activeRows = 6;
+            return result;
+        });
+        const auto baseline = nominal.update(desired, input, measured, mode, .005);
+        const auto command = filtered.update(desired, input, measured, mode, .005);
+        require(nominal.solutionValid() && filtered.solutionValid(), "nonintervention fixture WBC infeasible");
+        require((command.tail(12)-baseline.tail(12)).lpNorm<Eigen::Infinity>() < 1e-8,
+            "nonbinding safety rows changed nominal motor commands");
+        if (!filtered.actuatorModelValid()) {
+            ++unavailable;
+            for (int leg = 0; leg < 4; ++leg) if (!contact[leg])
+                require(filtered.safetyResults()[leg].status == SafetyFilterStatus::JointInfeasible,
+                    "contact-infeasible prediction was certified");
+        }
+    }
+    require(unavailable > 0, "nonintervention fixture did not exercise an infeasible actuator prediction");
+    int interventions = 0;
+    for (size_t mode : {size_t(6), size_t(9)})
+      for (auto geometryStatus : {SafetyFilterStatus::GeometryOnly, SafetyFilterStatus::Solved}) {
+        vector_t input = vector_t::Zero(info.inputDim);
+        const auto contact = modeNumber2StanceLeg(mode);
+        for (int leg = 0; leg < 4; ++leg)
+            if (contact[leg]) input[3*leg+2] = info.robotMass*9.81/2;
+        WeightedWbc nominal(pinocchio, info, kinematics), filtered(pinocchio, info, kinematics);
+        nominal.loadTasksSetting(task, false);
+        filtered.loadTasksSetting(task, false);
+        const auto baseline = nominal.update(state, input, measured, mode, .005);
+        gazebo::Actuator_ motor;
+        vector_t currents(12);
+        for (int joint = 0; joint < 12; ++joint)
+            currents[joint] = motor.getActuatorI(baseline.tail(12)[joint], 0.);
+        filtered.setActuatorState(currents, baseline.tail(12), 40., 1.5);
+        filtered.setSwingSafetyCallback([&filtered, geometryStatus](size_t leg, const vector3_t&, const vector3_t&, const vector3_t&) {
+            SafetyFilterResult result;
+            result.status = geometryStatus;
+            result.accelerationA = matrix_t::Zero(1, 3);
+            result.accelerationA(0, 2) = 1.;
+            result.accelerationB = vector_t::Constant(1, filtered.baselineFootAcceleration()(2,leg)-.1);
+            result.activeRows = 1;
+            result.tubeRowBegin = 1;
+            return result;
+        });
+        filtered.update(state, input, measured, mode, .005);
+        require(filtered.solutionValid() && filtered.actuatorModelValid(),
+            "reachable-actuator fixture actuator prediction invalid");
+        for (int leg = 0; leg < 4; ++leg) {
+            if (!contact[leg] && filtered.safetyResults()[leg].active()) {
+                ++interventions;
+                require((filtered.commandedFootAcceleration().col(leg)-filtered.baselineFootAcceleration().col(leg))
+                        .head<2>().norm()<1e-7,
+                    "vertical safety row changed unconstrained horizontal progress");
+                require(filtered.safetyResiduals()[leg]>=-1e-5,
+                    "reachable-actuator projection violated its swing row");
+                require(filtered.commandedFootAcceleration()(2,leg)<filtered.baselineFootAcceleration()(2,leg)-.09,
+                    "actuator validity check silently disabled the binding swing filter");
+            }
+        }
+        // Just beyond the current slew boundary the frozen initial torque
+        // differs by only 0.01 A from a valid prediction, but it will keep
+        // ramping during the hold. It must not be treated as a valid hold model.
+        vector_t previousTorque = baseline.tail(12);
+        for (int leg = 0; leg < 4; ++leg) if (!contact[leg]) {
+            currents[3*leg] -= 3.01;
+            previousTorque[3*leg] = motor.getActuatorT(currents[3*leg], previousTorque[3*leg]);
+            break;
+        }
+        filtered.setActuatorState(currents, previousTorque, 40., 1.5);
+        filtered.setSwingSafetyCallback([](size_t, const vector3_t&, const vector3_t&, const vector3_t&) {
+            SafetyFilterResult result;
+            result.status = SafetyFilterStatus::GeometryOnly;
+            result.accelerationA = matrix_t::Zero(1, 3);
+            result.accelerationA(0, 2) = 1.;
+            result.accelerationB = vector_t::Constant(1, 1e6);
+            result.activeRows = 1;
+            return result;
+        });
+        const auto ramping = filtered.update(state, input, measured, mode, .005);
+        require(filtered.solutionValid() && !filtered.actuatorModelValid(),
+            "current ramp was certified as a frozen hold");
+        require((ramping.tail(12)-baseline.tail(12)).norm()<1e-8,
+            "invalid current-hold prediction changed nominal motor commands");
+        for (int leg = 0; leg < 4; ++leg) if (!contact[leg])
+            require(filtered.safetyResults()[leg].status == SafetyFilterStatus::JointInfeasible,
+                "current-hold mismatch did not invalidate safety rows");
+    }
+    require(interventions>0, "reachable-actuator fixture exercised no accepted intervention");
+
+
+}
 void swingCommitmentCheck() {
     for (bool terrainPlanning : {false, true}) {
         SwingTrajectoryPlanner::Config config; config.useTerrainPlanning = terrainPlanning;
@@ -582,7 +770,9 @@ void heldInputCheck() {
             };
             for (int i=0;i<3;++i) for (double s:{-1.0,1.0}) {
                 const Eigen::Vector3d unit=s*Eigen::Vector3d::Unit(i);
-                check(unit,Eigen::Vector3d::Zero(),config.positionBound);
+                check(unit,unit/config.couplingGain,config.positionBound);
+                require(std::abs(e[i])<=config.positionBound+1e-7,
+                    "position HOCBF left the original error box during hold");
                 check(Eigen::Vector3d::Zero(),unit,config.velocityBound);
                 for (double vs:{-1.0,1.0}) check(config.couplingGain*unit,vs*Eigen::Vector3d::Unit(i),config.couplingBound);
             }
@@ -600,7 +790,7 @@ void heldInputCheck() {
 }
 }
 int main() {
-    try {contactResidualQpCheck();checkCalfTrackingTube();checkObservedObstacleFallback();checkLazyWorkspaceCuts();directCalfQpCheck();planningPlaneExecutionCheck();smoothObjectiveCheck();mrtCheck();actuatorCheck();swingCommitmentCheck();mapCheck();footholdRegionCheck();activationCheck();remainingCorridorCheck();heldInputCheck();}
+    try {contactResidualQpCheck();checkCalfTrackingTube();checkObservedObstacleFallback();checkLazyWorkspaceCuts();directCalfQpCheck();planningPlaneExecutionCheck();smoothObjectiveCheck();mrtCheck();actuatorCheck();noninterveningSafetyCheck();swingCommitmentCheck();mapCheck();footholdRegionCheck();activationCheck();remainingCorridorCheck();heldInputCheck();}
     catch(const std::exception& error) {std::cerr<<error.what()<<'\n';return 1;}
     std::cout<<"MRT atomic admission / observed terrain / physical derivatives self-check passed\n";
 }

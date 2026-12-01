@@ -15,7 +15,10 @@ std::vector<TubeRow> tubeRows(const SafetyFilterConfig& config) {
     for (int axis = 0; axis < 3; ++axis) {
         const Eigen::Vector3d unit = Eigen::Vector3d::Unit(axis);
         for (double sign : {-1.0, 1.0}) {
-            rows.push_back({sign * unit, Eigen::Vector3d::Zero(), config.positionBound});
+            // psi = r - sign*e - sign*edot/omega: position has relative
+            // degree two. Applying a first-order CBF directly to e cannot
+            // brake an outward velocity at the beginning of the hold.
+            rows.push_back({sign * unit, sign * unit / config.couplingGain, config.positionBound});
             rows.push_back({Eigen::Vector3d::Zero(), sign * unit, config.velocityBound});
             // All four signs are needed for omega*|e_i| + |edot_i| <= B.
             for (double velocitySign : {-1.0, 1.0})
@@ -181,6 +184,9 @@ SafetyFilterResult SwingSafetyFilter::filter(const TerrainSafetyCorridor& corrid
     if (rows.empty()) { result.status = SafetyFilterStatus::NoActiveSwing; return result; }
     int nHocbf = rows.size();
     const auto tube = tubeRows(config_);
+    // Position itself and its HOCBF entry set must both be satisfied.
+    tubeSlack = config_.positionBound - state.positionError.lpNorm<Eigen::Infinity>() -
+        config_.positionMeasurementError;
     for (const auto& row : tube) {
         tubeSlack = std::min(tubeSlack, row.bound - row.position.dot(state.positionError) -
                                         row.velocity.dot(state.velocityError) - row.position.norm()*config_.positionMeasurementError -
@@ -288,6 +294,8 @@ SafetyFilterResult SwingSafetyFilter::filter(const TerrainSafetyCorridor& corrid
     compact(0,oldHocbf); nHocbf=compactRows.size();
     compact(oldHocbf,oldSafety); nSafety=compactRows.size();
     compact(oldSafety,rows.size()); rows=std::move(compactRows);bounds=std::move(compactBounds);
+    result.tubeRowBegin = nHocbf;
+    result.tubeRowCount = nSafety - nHocbf;
     const auto solve = [&]() {
         const int nRows = rows.size();
         using Matrix = Eigen::Matrix<qpOASES::real_t, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;

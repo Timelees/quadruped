@@ -10,6 +10,7 @@
 #include <iomanip>
 #include <cstdlib>
 #include <algorithm>
+#include <cmath>
 #include <ocs2_centroidal_model/AccessHelperFunctions.h>
 #include <gz_quadruped_hardware/actuator.hpp>
 
@@ -31,6 +32,7 @@ namespace ocs2::legged_robot
         const Task otherTasks = formulateBaseAccelTask(stateDesired, inputDesired, period) * weightBaseAccel_ +
             formulateContactForceTask(inputDesired) * weightContactForce_;
         const Task dynamics = formulateConstraints();
+        Task safetyDynamics = dynamics;
         vector_t qpSol = vector_t::Zero(getNumDecisionVars());
         const auto solve = [&](const Task& constraints) {
             const Task weighedTask = swingTask * weightSwingLeg_ + otherTasks;
@@ -79,6 +81,7 @@ namespace ocs2::legged_robot
         actuator_model_valid_ = false;
         bool safetyProjection = false;
         bool baselineReachable = true;
+        bool actuatorPredictionAvailable = false;
         if (solution_valid_ && swing_safety_callback_ && actuatorSafetyModel_) {
             // Predict the nominal tracking QP's *net*
             // torque, including the hardware PD, before projecting for safety.
@@ -99,30 +102,48 @@ namespace ocs2::legged_robot
                     const double current = motor.getActuatorI(target, speed);
                     actuator_prediction_[i] = std::abs(current - motor_current_[i]) <= 3.0 ? target :
                         motor.getActuatorT(std::clamp(current, motor_current_[i] - 3.0, motor_current_[i] + 3.0), motor_applied_[i]);
-                    baselineReachable &= std::abs(current - motor_current_[i]) <= 3.0;
+                    baselineReachable &= std::abs(current - motor_current_[i]) <= 3.0 &&
+                        std::abs(target - originalBaseline.tail(info_.actuatedDofNum)[i] - jointPd[i]) <= 1e-8;
                 }
                 // Contact-constrained forward dynamics of the baseline actuator
                 // output. Preserve this body/support acceleration, not the
                 // ideal WBC acceleration that omitted PD and motor saturation.
                 const int nMotion = info_.generalizedCoordinatesNum + 3 * info_.numThreeDofContacts;
-                const matrix_t forwardA = dynamics.a_.leftCols(nMotion);
-                const vector_t forwardB = dynamics.b_ - dynamics.a_.rightCols(info_.actuatedDofNum) * actuator_prediction_;
+                // Commands are held while hardware PD keeps evolving at 1 kHz.
+                // Freeze configuration/contact over this WBC period and integrate
+                // PD plus passive resistance. Torque remains the INITIAL net input,
+                // so existing motor bounds and final PD compensation still apply.
+                for (size_t i=0;i<info_.actuatedDofNum;++i) {
+                    const double kp = joint_kp_;
+                    const double kd = joint_kd_;
+                    const double holdGain = .5*period*(kd+safetyJointDamping_) + period*period*kp/6.;
+                    const double velocity=v_measured_[6+i];
+                    safetyDynamics.a_(6+i,6+i) += holdGain;
+                    // Resistance at the initial state is already in dynamics.
+                    safetyDynamics.b_[6+i] -= .5*period*kp*velocity;
+                }
+                const matrix_t forwardA = safetyDynamics.a_.leftCols(nMotion);
+                const vector_t forwardB = safetyDynamics.b_ - safetyDynamics.a_.rightCols(info_.actuatedDofNum) * actuator_prediction_;
                 const vector_t motion = forwardA.completeOrthogonalDecomposition().solve(forwardB);
                 vector_t physical = originalBaseline;
                 physical.head(nMotion) = motion;
                 physical.tail(info_.actuatedDofNum) = actuator_prediction_;
-                actuator_model_valid_ = physical.allFinite() &&
-                    (dynamics.a_ * physical - dynamics.b_).lpNorm<Eigen::Infinity>() < 1e-5 &&
-                    (dynamics.d_ * physical - dynamics.f_).maxCoeff() < 1e-5 &&
+                actuatorPredictionAvailable = physical.allFinite() &&
+                    (safetyDynamics.a_ * physical - safetyDynamics.b_).lpNorm<Eigen::Infinity>() < 1e-5 &&
                     (torqueUpper - torqueLower).minCoeff() >= 0.0;
-                if (actuator_model_valid_) qpSol = std::move(physical);
+                // The hold model assumes the requested current has already
+                // been reached. A slew-limited initial torque continues changing
+                // at 1 kHz; its frozen prediction cannot certify this WBC hold.
+                actuator_model_valid_ = actuatorPredictionAvailable && baselineReachable &&
+                    (dynamics.d_ * physical - dynamics.f_).maxCoeff() < 1e-5;
+                if (actuatorPredictionAvailable) qpSol = std::move(physical);
             }
         }
         baseline_foot_acceleration_.setConstant(std::numeric_limits<double>::quiet_NaN());
         if (solution_valid_) {
             for (size_t i = 0; i < info_.numThreeDofContacts; ++i) {
                 baseline_foot_acceleration_.col(i) = j_.middleRows<3>(3 * i) *
-                    qpSol.head(info_.generalizedCoordinatesNum) + dj_.middleRows<3>(3 * i) * v_measured_;
+                    qpSol.head(info_.generalizedCoordinatesNum) + foot_acceleration_bias_.segment<3>(3 * i);
             }
         }
         if (solution_valid_ && swing_safety_callback_) {
@@ -130,12 +151,16 @@ namespace ocs2::legged_robot
         }
         const vector_t experimentBaseline = qpSol;
         const bool constrained = swing_safety_constraints_.f_.size() > 0;
-        const bool baselineSafe = constrained && baselineReachable &&
-            (swing_safety_constraints_.f_ - swing_safety_constraints_.d_ * qpSol).minCoeff() >= -1e-8;
+        const auto baselineSafe = [&](const Task& safety, const vector_t& baseline) {
+            return (safety.f_ - safety.d_ * baseline).minCoeff() >= -1e-8;
+        };
         if (solution_valid_ && constrained && actuatorSafetyModel_ && !actuator_model_valid_) {
-            for (auto& result : safety_results_)
-                if (result.active()) result.status = SafetyFilterStatus::JointInfeasible;
-        } else if (solution_valid_ && constrained && !baselineSafe) {
+            for (auto& result : safety_results_) {
+                if (!result.active()) continue;
+                if (result.tubeRowCount > 0) result.tubeStatus = SafetyFilterStatus::JointInfeasible;
+                result.status = SafetyFilterStatus::JointInfeasible;
+            }
+        } else if (solution_valid_ && constrained && !baselineSafe(swing_safety_constraints_, qpSol)) {
             // First preserve the feasible baseline's body acceleration. Merely
             // adding foot rows to a weighted objective allows them to sacrifice
             // body support even when the combined QP is mathematically feasible.
@@ -165,33 +190,104 @@ namespace ocs2::legged_robot
             footBounds << baselineFoot, -baselineFoot;
             footBounds.array() += safetyAccelerationDeviation_;
             const Task preserveSwing(matrix_t(), vector_t(), footBox, footBounds);
+            // A geometric Z barrier has no authority to change horizontal
+            // progress, or to use another unconstrained swing foot as a
+            // compensator. Preserve axes outside the active safety normals.
+            const auto preserveUnconstrained = [&](bool geometryOnly) {
+                matrix_t unchanged = matrix_t::Zero(3 * (info_.numThreeDofContacts-num_contacts_), getNumDecisionVars());
+                Eigen::Index unchangedRows = 0;
+                for (size_t leg = 0; leg < info_.numThreeDofContacts; ++leg) {
+                    if (contact_flag_[leg]) continue;
+                    const auto& result = safety_results_[leg];
+                    if (result.active() && (result.status == SafetyFilterStatus::LandingSolved ||
+                        result.status == SafetyFilterStatus::LandingGeometryOnly ||
+                        (!geometryOnly && result.tubeRowCount > 0))) continue;
+                    for (int axis = 0; axis < 3; ++axis) {
+                        if (result.active() && (result.tubeRowBegin <= 0 ||
+                            result.accelerationA.col(axis).head(result.tubeRowBegin).norm()>1e-10)) continue;
+                        unchanged.block(unchangedRows++, 0, 1, info_.generalizedCoordinatesNum) =
+                            j_.row(3*leg+axis);
+                    }
+                }
+                unchanged.conservativeResize(unchangedRows, Eigen::NoChange);
+                const vector_t target = unchanged * baseline;
+                return Task(unchanged, target, matrix_t(), vector_t());
+            };
             Task actuatorBounds(getNumDecisionVars());
-            if (actuator_model_valid_) {
+            if (actuatorPredictionAvailable) {
                 matrix_t d = matrix_t::Zero(2 * info_.actuatedDofNum, getNumDecisionVars());
                 d.topRightCorner(info_.actuatedDofNum, info_.actuatedDofNum).setIdentity();
                 d.bottomRows(info_.actuatedDofNum) = -d.topRows(info_.actuatedDofNum);
                 vector_t bound(2 * info_.actuatedDofNum); bound << torqueUpper, -torqueLower;
                 actuatorBounds = Task(matrix_t(), vector_t(), d, bound);
             }
-            if (!solve(dynamics + actuatorBounds + preserveBody + preserveSupport + preserveSwing + swing_safety_constraints_)) {
-                for (auto& result : safety_results_) {
-                    if (result.active()) result.status = SafetyFilterStatus::JointInfeasible;
-                }
+            const Task constrainedDynamics = safetyDynamics + actuatorBounds + preserveBody + preserveSupport + preserveSwing;
+            const auto restoreBaseline = [&]() {
                 qpSol = baseline;
                 solver_status_ = baselineStatus;
                 solver_iterations_ = baselineIterations;
                 constraint_violation_ = baselineViolation;
-            } else {
-                safetyProjection = true;
+            };
+            safetyProjection = solve(constrainedDynamics + preserveUnconstrained(false) + swing_safety_constraints_);
+            if (!safetyProjection) {
+                std::vector<Eigen::Index> geometryRows;
+                if (!strict_swing_safety_) {
+                    Eigen::Index offset = 0;
+                    for (const auto& result : safety_results_) {
+                        if (!result.active()) continue;
+                        for (int row = 0; row < result.activeRows; ++row) {
+                            if (row < result.tubeRowBegin || row >= result.tubeRowBegin + result.tubeRowCount)
+                                geometryRows.push_back(offset + row);
+                        }
+                        offset += result.activeRows;
+                    }
+                }
+                bool geometryFeasible = false;
+                if (!geometryRows.empty() && static_cast<Eigen::Index>(geometryRows.size()) < swing_safety_constraints_.f_.size()) {
+                    Task geometry(matrix_t(), vector_t(),
+                        swing_safety_constraints_.d_(geometryRows, Eigen::all), swing_safety_constraints_.f_(geometryRows));
+                    if (baselineSafe(geometry, baseline)) {
+                        restoreBaseline();
+                        geometryFeasible = true;
+                    } else {
+                        safetyProjection = solve(constrainedDynamics + preserveUnconstrained(true) + geometry);
+                        geometryFeasible = safetyProjection;
+                    }
+                    if (geometryFeasible) swing_safety_constraints_ = std::move(geometry);
+                }
+                for (auto& result : safety_results_) {
+                    if (!result.active()) continue;
+                    if (result.tubeRowCount > 0) {
+                        result.tubeStatus = SafetyFilterStatus::JointInfeasible;
+                        if (geometryFeasible) {
+                            const int tail = result.activeRows - result.tubeRowBegin - result.tubeRowCount;
+                            result.accelerationA.middleRows(result.tubeRowBegin, tail) =
+                                result.accelerationA.bottomRows(tail).eval();
+                            result.accelerationB.segment(result.tubeRowBegin, tail) =
+                                result.accelerationB.tail(tail).eval();
+                            result.activeRows -= result.tubeRowCount;
+                            result.accelerationA.conservativeResize(result.activeRows, Eigen::NoChange);
+                            result.accelerationB.conservativeResize(result.activeRows);
+                            result.tubeRowCount = 0;
+                            result.status = result.status == SafetyFilterStatus::LandingSolved ?
+                                SafetyFilterStatus::LandingGeometryOnly : SafetyFilterStatus::GeometryOnly;
+                        }
+                    }
+                    if (!geometryFeasible) result.status = SafetyFilterStatus::JointInfeasible;
+                }
+                if (!geometryFeasible) restoreBaseline();
             }
         }
+        // The predicted nominal actuation is an intervention centre even
+        // when its torques or contact forces violate the WBC inequalities.
+        // Only an accepted constrained solution can then certify the command.
         if (solution_valid_ && constrained) {
             for (size_t i = 0; i < info_.numThreeDofContacts; ++i) {
                 const auto& result = safety_results_[i];
                 if (!result.active()) continue;
                 const vector3_t acceleration =
                     j_.middleRows<3>(3 * i) * qpSol.head(info_.generalizedCoordinatesNum) +
-                    dj_.middleRows<3>(3 * i) * v_measured_;
+                    foot_acceleration_bias_.segment<3>(3 * i);
                 safety_residuals_[i] = (result.accelerationB - result.accelerationA * acceleration).minCoeff();
             }
         }
@@ -212,15 +308,16 @@ namespace ocs2::legged_robot
             out<<std::setprecision(17)<<"{\"time\":"<<experiment_time_
                <<",\"mode\":"<<mode<<",\"actuator_valid\":"<<actuator_model_valid_
                <<",\"safety_projection\":"<<safetyProjection;
-            writeMatrix("E",dynamics.a_);writeMatrix("e",dynamics.b_);
+            const auto& executionDynamics=actuatorPredictionAvailable ? safetyDynamics : dynamics;
+            writeMatrix("E",executionDynamics.a_);writeMatrix("e",executionDynamics.b_);
             writeMatrix("D",dynamics.d_);writeMatrix("d",dynamics.f_);
             writeMatrix("H",swing_safety_constraints_.d_);writeMatrix("h",swing_safety_constraints_.f_);
             writeMatrix("q",qpSol);writeMatrix("baseline",experimentBaseline);
-            writeMatrix("J",j_);writeMatrix("drift",(dj_*v_measured_).eval());
+            writeMatrix("J",j_);writeMatrix("drift",foot_acceleration_bias_);
             writeMatrix("nominal",nominal_foot_acceleration_);
             writeMatrix("reference",reference_foot_acceleration_);
             writeMatrix("tracking",foot_tracking_);
-            if(actuator_model_valid_){writeMatrix("torque_lower",torqueLower);writeMatrix("torque_upper",torqueUpper);}
+            if(actuatorPredictionAvailable){writeMatrix("torque_lower",torqueLower);writeMatrix("torque_upper",torqueUpper);}
             out<<",\"force_delta\":"<<safetyContactForceDeviation_
                <<",\"accel_delta\":"<<safetyAccelerationDeviation_;
             for(size_t i=0;i<4;++i){
@@ -235,7 +332,7 @@ namespace ocs2::legged_robot
         if (solution_valid_) {
             for (size_t i=0;i<info_.numThreeDofContacts;++i) {
                 commanded_foot_acceleration_.col(i)=j_.middleRows<3>(3*i)*qpSol.head(info_.generalizedCoordinatesNum)+
-                    dj_.middleRows<3>(3*i)*v_measured_;
+                    foot_acceleration_bias_.segment<3>(3*i);
             }
         }
         if (solution_valid_ && actuatorSafetyModel_ && swing_safety_callback_) {

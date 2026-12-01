@@ -279,7 +279,7 @@ namespace ocs2::legged_robot
         const double now = ctrl_component_->observation_.time;
         const auto& config=swing_planner_->getConfig();
         const double verticalGain=config.trackingVerticalHardConstraint ? config.trackingVerticalErrorGain : 0.0;
-        wbc.setSwingReferenceCallback([snapshot,now,verticalGain](size_t leg,WbcBase::SwingReference& result) {
+        const auto swingReference = [snapshot,now,verticalGain](size_t leg,WbcBase::SwingReference& result) {
             if (!snapshot) return false;
             for (const auto& swing:(*snapshot)[leg]) {
                 if (now<swing.start || now>=swing.end || now<swing.reference.getKnots()[0]) continue;
@@ -295,30 +295,40 @@ namespace ocs2::legged_robot
                 return true;
             }
             return false;
-        });
+        };
+        wbc.setSwingReferenceCallback(swingReference);
         // Reference execution is independent of the optional acceleration filter.
         if (!safety_filter_ || !safety_filter_->config().enabled) return;
-        wbc.setSwingSafetyCallback([this, snapshot, now, period, strict, &wbc](size_t leg,
+        wbc.setSwingSafetyCallback([this, snapshot, now, period, strict, swingReference, &wbc](size_t leg,
                 const vector3_t& position, const vector3_t& velocity, const vector3_t& nominal) {
             SafetyFilterResult result;
             result.status = SafetyFilterStatus::NoCorridor;
             if (!snapshot) return result;
             for (const auto& swing : (*snapshot)[leg]) {
                 if (now < swing.start || now >= swing.end) continue;
-                if (now < swing.reference.getKnots()[0] || now > swing.corridor.mapTiming.validUntil) return result;
+                if (now < swing.reference.getKnots()[0] ||
+                    (strict && now > swing.corridor.mapTiming.validUntil)) return result;
                 SwingSafetyFilter::FootState state;
                 state.position = position;
                 state.velocity = velocity;
-                vector3_t desired = swing.reference.getPosition(now);
-                desired.z() += swing.corridor.footRadius;
-                state.positionError = position - desired;
-                state.velocityError = velocity - swing.reference.getVelocity(now);
-                state.referenceAcceleration = swing.reference.getAcceleration(now);
                 state.correctionCentre = wbc.nominalFootAcceleration().col(leg);
-                state.reference = &swing.reference; state.referenceTime=now;
+                // Equation (11) shrinks the corridor around this same spline.
+                // Keep the nominal MPC/WBC task as the projection objective.
+                WbcBase::SwingReference reference;
+                if (swingReference(leg, reference)) {
+                    state.positionError = position - reference.position;
+                    state.velocityError = velocity - reference.velocity;
+                    state.referenceAcceleration = reference.acceleration;
+                    state.reference = &swing.reference;
+                    state.referenceTime = now;
+                }
                 const double phase = (now - swing.start) / (swing.end - swing.start);
-                result = strict ? safety_filter_->filter(swing.corridor, state, nominal, phase, period, swing.end-now) :
-                    safety_filter_->filterExecution(swing.corridor, state, nominal, phase, period, swing.end-now);
+                // Expiry invalidates geometry, not the accepted spline's
+                // kinematic tracking target. Never reuse expired hard planes.
+                const TerrainSafetyCorridor expired;
+                const auto& corridor = now <= swing.corridor.mapTiming.validUntil ? swing.corridor : expired;
+                result = strict ? safety_filter_->filter(corridor, state, nominal, phase, period, swing.end-now) :
+                    safety_filter_->filterExecution(corridor, state, nominal, phase, period, swing.end-now);
                 if (result.failed()) {
                     RCLCPP_WARN_THROTTLE(node_->get_logger(), *node_->get_clock(), 1000,
                         "Swing safety filter unavailable: leg=%zu status=%d dt=%.4f h=%g psi1=%g tube=%g",
@@ -327,7 +337,7 @@ namespace ocs2::legged_robot
                 return result;
             }
             return result;
-        });
+        }, strict);
     }
 
     void StateOCS2::enter()
@@ -385,8 +395,13 @@ namespace ocs2::legged_robot
                                   planned_mode,
                                   period.seconds());
         wbc_timer_.endTimer();
-        std::array<double,4> certificate{}, residualLower;
+        std::array<double,4> certificate{}, residualLower, planningSlack;
         residualLower.fill(std::numeric_limits<double>::quiet_NaN());
+        planningSlack.fill(std::numeric_limits<double>::quiet_NaN());
+        Eigen::Matrix<scalar_t,6,4> plannedFoot;
+        plannedFoot.setConstant(std::numeric_limits<double>::quiet_NaN());
+        const bool publishDiagnostics = diagnostics_pub_->get_subscription_count() > 0 &&
+            ctrl_component_->observation_.time - last_diagnostics_time_ >= 0.004;
         const auto stanceNow = modeNumber2StanceLeg(planned_mode);
         const double executionTime = ctrl_component_->observation_.time;
         const double executionDt = executionTime - previous_execution_time_;
@@ -399,6 +414,22 @@ namespace ocs2::legged_robot
             if (!stanceNow[leg] && snapshot) for (const auto& swing : (*snapshot)[leg]) {
                 if (executionTime < swing.start || executionTime >= swing.end) continue;
                 const double phase = (executionTime-swing.start)/(swing.end-swing.start);
+                if (publishDiagnostics && executionTime >= swing.reference.getKnots()[0]) {
+                    const vector3_t centre = swing.reference.getPosition(executionTime) +
+                        swing.corridor.footRadius * vector3_t::UnitZ();
+                    plannedFoot.col(leg) << centre, swing.reference.getVelocity(executionTime);
+                    if (swing.corridor.valid && executionTime <= swing.corridor.mapTiming.validUntil) {
+                        double slack = std::numeric_limits<double>::infinity();
+                        for (const auto& cell : swing.corridor.cells) {
+                            if (phase < cell.start || phase > cell.end) continue;
+                            for (const auto& plane : cell.halfSpaces) {
+                                if (plane.source == CorridorPlaneSource::FootObstacle)
+                                    slack = std::min(slack, plane.planningOffset - plane.normal.dot(centre));
+                            }
+                        }
+                        if (std::isfinite(slack)) planningSlack[leg] = slack;
+                    }
+                }
                 const double transition = swing_planner_->getConfig().terrainQpConfig.corridorConfig.contactPhase;
                 if (phase < transition || phase > 1.0-transition) {
                     state = 0;
@@ -499,8 +530,7 @@ namespace ocs2::legged_robot
                                                                 ctrl_component_->legged_interface_->
                                                                 getCentroidalModelInfo());
 
-        if (diagnostics_pub_->get_subscription_count() > 0 &&
-            ctrl_component_->observation_.time - last_diagnostics_time_ >= 0.004) {
+        if (publishDiagnostics) {
             last_diagnostics_time_ = ctrl_component_->observation_.time;
             std_msgs::msg::Float64MultiArray msg;
             // [time, mode, QP status, nWSR, violation, valid, tau(12), F(12), feet(4*12)].
@@ -543,6 +573,8 @@ namespace ocs2::legged_robot
             msg.data.insert(msg.data.end(), optimized_state_.data(), optimized_state_.data()+12);
             const auto com = wbc_->comTracking();
             msg.data.insert(msg.data.end(), com.data(), com.data()+com.size());
+            msg.data.insert(msg.data.end(), plannedFoot.data(), plannedFoot.data()+plannedFoot.size());
+            msg.data.insert(msg.data.end(), planningSlack.begin(), planningSlack.end());
             diagnostics_pub_->publish(msg);
         }
 

@@ -72,6 +72,14 @@ namespace ocs2::legged_robot
         crba(model, data, q_measured_);
         data.M.triangularView<Eigen::StrictlyLower>() = data.M.transpose().triangularView<Eigen::StrictlyLower>();
         nonLinearEffects(model, data, q_measured_, v_measured_);
+        // RNEA omits passive joint resistance. Use the same calibrated model
+        // in nominal inverse dynamics and the actuator forward prediction.
+        // guardrail: tanh approximates breakaway friction; its residual still
+        // needs a validated disturbance bound before claiming a robust Tube.
+        for (size_t i = 6; i < info_.generalizedCoordinatesNum; ++i) {
+            data.nle[i] += safetyJointDamping_ * v_measured_[i] +
+                safetyJointFriction_ * std::tanh(v_measured_[i] / .10);
+        }
         
         // 足端雅可比
         j_ = matrix_t(3 * info_.numThreeDofContacts, info_.generalizedCoordinatesNum);
@@ -85,16 +93,14 @@ namespace ocs2::legged_robot
             j_.block(3 * i, 0, 3, info_.generalizedCoordinatesNum) = jac.template topRows<3>();
         }
 
-        // For not contact motion task
-        computeJointJacobiansTimeVariation(model, data, q_measured_, v_measured_);
-        dj_ = matrix_t(3 * info_.numThreeDofContacts, info_.generalizedCoordinatesNum);
+        // Zero-qdd classical FK includes the configuration-dependent bias of
+        // Translation + SphericalZYX, which this Pinocchio Jdot path omits.
+        forwardKinematics(model, data, q_measured_, v_measured_, vector_t::Zero(model.nv).eval());
+        foot_acceleration_bias_.resize(3 * info_.numThreeDofContacts);
         for (size_t i = 0; i < info_.numThreeDofContacts; ++i)
         {
-            Eigen::Matrix<scalar_t, 6, Eigen::Dynamic> jac;
-            jac.setZero(6, info_.generalizedCoordinatesNum);
-            getFrameJacobianTimeVariation(model, data, info_.endEffectorFrameIndices[i],
-                                          pinocchio::LOCAL_WORLD_ALIGNED, jac);
-            dj_.block(3 * i, 0, 3, info_.generalizedCoordinatesNum) = jac.template topRows<3>();
+            foot_acceleration_bias_.segment<3>(3 * i) = getFrameClassicalAcceleration(
+                model, data, info_.endEffectorFrameIndices[i], pinocchio::LOCAL_WORLD_ALIGNED).linear();
         }
     }
 
@@ -174,7 +180,7 @@ namespace ocs2::legged_robot
             {
                 a.block(3 * j, 0, 3, info_.generalizedCoordinatesNum) = j_.block(
                     3 * i, 0, 3, info_.generalizedCoordinatesNum);
-                b.segment(3 * j, 3) = -dj_.block(3 * i, 0, 3, info_.generalizedCoordinatesNum) * v_measured_;
+                b.segment(3 * j, 3) = -foot_acceleration_bias_.segment<3>(3 * i);
                 j++;
             }
         }
@@ -328,10 +334,10 @@ namespace ocs2::legged_robot
                     if (reference.onlineUpdate)
                         foot_tracking_.col(i).tail<6>() << reference.position,reference.velocity;
                 }
-                // Paper eq. 23: u_ref = pdd_ddot - Kp*e - Kv*edot.
-                // When a safety reference is available, use the full tracking law
-                // with feedforward. Otherwise fall back to PD-only baseline.
-                const vector3_t u_ref = haveReference ?
+                // The tube must use the SAME target as nominal execution.
+                // Ordinary swing follows MPC; only an admitted online update
+                // replaces that target by the full spline tracking law.
+                const vector3_t u_ref = haveReference && reference.onlineUpdate ?
                     reference.acceleration + swing_kp_ * (reference.position - posMeasured[i]) +
                         swing_kd_ * (reference.velocity - velMeasured[i]) : baselineAccel;
                 // Project the tracking-law u_ref, not the achieved acceleration.
@@ -345,7 +351,7 @@ namespace ocs2::legged_robot
                 const vector3_t accel = feasibleAcceleration ? vector3_t(feasibleAcceleration->col(i)) : trackingAccel;
                 const auto jacobian = j_.block(3 * i, 0, 3, info_.generalizedCoordinatesNum);
                 nominal_foot_acceleration_.col(i) = accel;
-                const vector3_t bias = dj_.block(3 * i, 0, 3, info_.generalizedCoordinatesNum) * v_measured_;
+                const vector3_t bias = foot_acceleration_bias_.segment<3>(3 * i);
                 nominal_swing_target_.segment<3>(3 * j) = trackingAccel - bias;
                 if (feasibleAcceleration && swing_safety_callback_) {
                     filtered = swing_safety_callback_(i, posMeasured[i], velMeasured[i], u_ref);
@@ -397,6 +403,11 @@ namespace ocs2::legged_robot
         boost::property_tree::ptree pt;
         read_info(taskFile, pt);
         actuatorSafetyModel_ = pt.get<bool>("swingLegTask.actuatorSafetyModel", true);
+        safetyJointDamping_ = pt.get<scalar_t>("swingLegTask.safetyJointDamping", 0.0);
+        safetyJointFriction_ = pt.get<scalar_t>("swingLegTask.safetyJointFriction", 0.0);
+        if (!std::isfinite(safetyJointDamping_) || safetyJointDamping_ < 0.0 ||
+            !std::isfinite(safetyJointFriction_) || safetyJointFriction_ < 0.0)
+            throw std::invalid_argument("Invalid execution joint resistance.");
         matrix_t stateCost(info_.stateDim,info_.stateDim);
         loadData::loadEigenMatrix(taskFile,"Q",stateCost);
         base_position_cost_=stateCost.diagonal().segment<6>(6);

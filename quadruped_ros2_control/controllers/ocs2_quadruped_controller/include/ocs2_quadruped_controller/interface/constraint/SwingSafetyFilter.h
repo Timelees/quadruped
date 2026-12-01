@@ -39,6 +39,7 @@ struct SafetyFilterResult {
     SafetyFilterStatus tubeStatus = SafetyFilterStatus::Disabled;
     Eigen::Vector3d correction = Eigen::Vector3d::Zero();
     Eigen::Vector3d acceleration = Eigen::Vector3d::Zero();
+    int tubeRowBegin = 0, tubeRowCount = 0;
     // Same acceleration rows are imposed in the final WBC QP, including boxes.
     // A soft acceleration tracking task alone cannot enforce a safety filter.
     Eigen::MatrixXd accelerationA;
@@ -81,8 +82,8 @@ class SwingSafetyFilter {
     // contact transitions outside the corridor certificate retain existing control.
     SafetyFilterResult filter(const TerrainSafetyCorridor&, const FootState&,
         const Eigen::Vector3d& nominalAcceleration, double phase, double period, double timeToTouchdown = 0.0) const;
-    // Execution keeps feasible hard geometry when the stricter tube is
-    // unavailable. Admission continues to call filter(), which never relaxes it.
+    // Execution can retain geometric protection when the tube is unavailable.
+    // Admission uses filter() to require the full contract.
     SafetyFilterResult filterExecution(const TerrainSafetyCorridor&, const FootState&,
         const Eigen::Vector3d& nominalAcceleration, double phase, double period, double timeToTouchdown = 0.0) const;
  private:

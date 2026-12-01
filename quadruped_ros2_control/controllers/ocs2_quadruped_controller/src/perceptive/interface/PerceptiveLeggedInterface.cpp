@@ -3,6 +3,8 @@
 // Created by biao on 3/21/25.
 //
 #include <memory>
+#include <cmath>
+#include <stdexcept>
 #include <ocs2_core/misc/LoadData.h>
 #include <boost/property_tree/ptree.hpp>
 #include "ocs2_quadruped_controller/perceptive/constraint/FootCollisionConstraint.h"
@@ -265,8 +267,20 @@ namespace ocs2::legged_robot
             std::cerr << prefix << "mu: " << barrierConfig.mu << std::endl;
             std::cerr << prefix << "delta: " << barrierConfig.delta << std::endl;
         }
-        std::unique_ptr<PenaltyBase> placementPenalty(
-            new RelaxedBarrierPenalty(barrierConfig));
+        std::unique_ptr<PenaltyBase> placementPenalty;
+        if (reference_manager_ptr_->getSwingTrajectoryPlanner()->isTerrainPlanningEnabled())
+        {
+            const auto distance = pt.get<scalar_t>(prefix + "terrainDelta", barrierConfig.delta);
+            const auto curvature = barrierConfig.mu / (distance * distance);
+            if (!std::isfinite(distance) || distance <= 0.0 || !std::isfinite(curvature) || curvature <= 0.0)
+                throw std::invalid_argument("Terrain foot placement requires positive finite distance and curvature.");
+            // Every point inside the support polygon has zero penalty.
+            placementPenalty = std::make_unique<SquaredHingePenalty>(SquaredHingePenalty::Config(curvature, 0.0));
+        }
+        else
+        {
+            placementPenalty = std::make_unique<RelaxedBarrierPenalty>(barrierConfig);
+        }
 
         return std::make_unique<StateSoftConstraint>(std::move(footPlacementConstraint), std::move(placementPenalty));
     }

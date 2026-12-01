@@ -135,3 +135,22 @@ ros2 run fixed_touchdown_experience paper_mechanism_sweep "$TASK" "$D/paper_mech
 `fig6_reference_execution` 三种配置均使用右前腿 RF。每轮只选转向结束后的前进阶段中，参考球心首次完整跨越障碍两侧、并计入19 mm足球半径的0.4 s摆动。选择依据为时间先后，不依据净空、误差或成败；缺少合格RF摆动时明确报错，不改用其他腿。三条曲线按各自起摆时刻对齐，保留原始物理时间，不拉伸时间轴。
 
 重绘源表为 `analysis/execution_source.csv`；选样时刻、腿、规则和统计值保存在 `analysis/execution_selection.csv`。当前每配置均为81个时刻，三种配置来自独立运行；同腿/同事件规则提高可比性，但不表示实际激活状态完全相同，也不构成配对消融。
+
+## 跟踪误差守界重复实验
+
+`run_tracking_repeats.py` 使用已安装的控制器，默认在 10 cm 单障、0.175 m/s（当前配置 `ly=0.5`）下采集 Nominal、HOCBF 和 HOCBF+Tube 各 10 轮。每个种子块轮换模式顺序，保留所有物理结果。断点续采使用 `--resume`，并核对批次参数和已安装控制器的哈希。
+
+```bash
+D=data/tracking_repeats_new
+/usr/bin/python3 scripts/run_tracking_repeats.py --data "$D" --replicates 10 --seed-start 300 --domain 218
+/usr/bin/python3 scripts/analyze_tracking_repeats.py --data "$D"
+/usr/bin/python3 scripts/plot_tracking_repeats.py --data "$D" --output figure/tracking_repeats_new
+```
+
+只采集 HOCBF+Tube 时，在采集命令中加 `--modes full` 并使用独立批次目录。绘图按该批次的模式和各面板有效轮数标注样本，保留失败轮次的有效观测。
+
+分析和绘图包含四项指标，依次为逐轮峰值位置误差、逐轮位置误差 RMS、位置误差超过 20 mm 的有效采样比例、核心段联合误差判据超限比例。绘图输出 `tracking_repeatability_combined`（PDF、SVG、PNG）。箱内横线为中位数，箱体为四分位区间，箱须为观测最小值和最大值。前三幅在所有绘图值为正时使用对数纵轴，含零时使用线性纵轴。
+
+位置误差取 Gazebo 足端球心相对实际 WBC 目标的欧氏距离，真值插值间隔上限为 20 ms。联合判据在排除接触过渡的核心段检查估计位置、速度、耦合界及测量预留，以已接受 B-Spline 为参考。未记录样条的历史批次以 WBC 目标为参考，`tube_reference` 字段记录这一口径。两类指标分别用各自有效样本作为分母。
+
+`analysis/trials.csv` 和 `analysis/swings.csv` 保存四项指标及分母核查所需的计数。`analysis/samples.csv.gz` 保存前进阶段四腿的计划摆动样本及对应误差，包含未完成摆动和失败前的有效数据。原始采集日志和历史实验归档可用于追溯。

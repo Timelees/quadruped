@@ -16,7 +16,7 @@ LEGS = ('LF', 'RF', 'LH', 'RH')
 STATUS = ('Off', 'HOCBF', 'No corridor', 'Lift-off / outside', 'Foot QP infeasible',
           'Invalid state', 'Period limit', 'Barrier entry', 'Tube entry', 'Tube rate',
           'Tube margin', 'WBC fallback', 'Stance', 'Landing', 'No landing corridor',
-          'Geometry only', 'Landing geometry only')
+          'Geometry only', 'Landing geometry only', 'Tracking only', 'Reference mismatch')
 AUDIT_TOOLS = None
 
 

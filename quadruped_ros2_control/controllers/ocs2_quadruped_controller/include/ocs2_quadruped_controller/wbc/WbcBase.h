@@ -52,7 +52,10 @@ namespace ocs2::legged_robot
         scalar_t constraintViolation() const { return constraint_violation_; }
 
         using SwingSafetyCallback = std::function<SafetyFilterResult(size_t, const vector3_t&, const vector3_t&, const vector3_t&)>;
-        void setSwingSafetyCallback(SwingSafetyCallback callback) { swing_safety_callback_ = std::move(callback); }
+        void setSwingSafetyCallback(SwingSafetyCallback callback, bool strict = false) {
+            swing_safety_callback_ = std::move(callback);
+            strict_swing_safety_ = strict;
+        }
         // Supplied only when the hardware exports its actual current-loop state.
         void setActuatorState(const vector_t& current, const vector_t& applied, double kp, double kd) {
             motor_current_ = current; motor_applied_ = applied; joint_kp_ = kp; joint_kd_ = kd;
@@ -104,11 +107,13 @@ namespace ocs2::legged_robot
         CentroidalModelPinocchioMapping mapping_;
 
         vector_t q_measured_, v_measured_, input_last_;
-        matrix_t j_, dj_;
+        matrix_t j_;
+        vector_t foot_acceleration_bias_;
         contact_flag_t contact_flag_{};
         size_t num_contacts_{};
         Eigen::Matrix<scalar_t, 12, 4> foot_tracking_ = Eigen::Matrix<scalar_t, 12, 4>::Zero();
         SwingSafetyCallback swing_safety_callback_;
+        bool strict_swing_safety_ = false;
         SwingReferenceCallback swing_reference_callback_;
         Task swing_safety_constraints_;
         std::array<SafetyFilterResult, 4> safety_results_;
@@ -131,6 +136,7 @@ namespace ocs2::legged_robot
         // Task Parameters:
         vector_t torque_limits_;
         scalar_t friction_coeff_{}, swing_kp_{}, swing_kd_{};
+        scalar_t safetyJointDamping_ = 0.0, safetyJointFriction_ = 0.0;
         Vector6 base_position_cost_=Vector6::Zero(), base_momentum_cost_=Vector6::Zero();
         scalar_t base_acceleration_cost_=1.0;
     };

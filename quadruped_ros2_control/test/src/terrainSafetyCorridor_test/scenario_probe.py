@@ -489,7 +489,11 @@ def main():
             names += [f'desired_momentum_{axis}' for axis in ['vx','vy','vz','wx','wy','wz']]
             names += [f'desired_base_{axis}' for axis in ['x','y','z','yaw','pitch','roll']]
             names += [f'{kind}_com_{axis}' for kind in ['measured','desired'] for axis in 'xyz']
-        if wbc and len(wbc[0]) >= 252:
+        if wbc and len(wbc[0]) == 256:
+            names += [f'{leg}_spline_{kind}_{axis}' for leg in ['LF','RF','LH','RH']
+                      for kind in ['p','v'] for axis in 'xyz']
+            names += [f'{leg}_planning_slack' for leg in ['LF','RF','LH','RH']]
+        elif wbc and len(wbc[0]) >= 252:
             names += [f'{kind}_joint_{i}' for kind in ['desired','measured'] for i in range(12)]
         if wbc and len(wbc[0]) >= 276:
             names += [f'command_joint_{quantity}_{i}' for quantity in ['position','velocity'] for i in range(12)]

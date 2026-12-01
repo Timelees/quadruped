@@ -378,6 +378,33 @@ void elevatedObstacleReferenceChecks() {
             footOnly.reference.getAcceleration(1.).norm()<1e-7 &&
             footOnly.reference.getAcceleration(1.4).norm()<1e-7,
             "foot-only continuation broke the contact boundary");
+    class PartiallySeenBar final : public TerrainInterface {
+     public:
+        double getHeight(double x,double) const override { return x>=.06 && x<=.09 ? .10:0.; }
+        std::vector<TerrainPrism> getPrisms(const Eigen::Vector2d&,const Eigen::Vector2d&) const override {
+            throw TerrainUnavailable("partial map");
+        }
+        std::vector<TerrainPrism> getCollisionPrisms(const Eigen::Vector2d& lo,const Eigen::Vector2d& hi) const override {
+            return {{{.06,-.5},{.09,.5},.10},{lo,hi,std::numeric_limits<double>::quiet_NaN()}};
+        }
+    };
+    SwingTrajectoryPlanner partial(crossingConfig,4);
+    partial.setTerrainInterface(std::make_shared<PartiallySeenBar>());
+    partial.setWorkspace([](size_t,double,const Eigen::Vector3d&) { return Eigen::Vector2d(-.02,.19); });
+    partial.setLegClearance([](size_t,double,const Eigen::Vector3d&) {
+        return -std::numeric_limits<double>::infinity();
+    });
+    ends.fill(std::vector<Eigen::Vector3d>(3,Eigen::Vector3d(.40,0,0)));
+    partial.updateTerrain(schedule,lift,touch,starts,ends,.95,1.5);
+    const auto& continuation=partial.executionSwings()->at(0).at(0);
+    require(!continuation.corridor.valid,"partial map/failed IK acquired a safety certificate");
+    const std::vector<TerrainPrism> nearBar{{{.06,-.5},{.09,.5},.10}};
+    for (int i=0;i<=1000;++i) {
+        const auto centre=(continuation.reference.getPosition(1.+.4*i/1000.)+
+            config.footRadius*Eigen::Vector3d::UnitZ()).eval();
+        require(capsuleTerrainClearance(nearBar,centre,centre,config.footRadius)>=-1e-4,
+            "occluded foot/IK failure discarded the known-clear transfer seed");
+    }
     class LowBar final : public TerrainInterface {
      public:
         double getHeight(double,double) const override { return 0.; }
@@ -385,6 +412,7 @@ void elevatedObstacleReferenceChecks() {
             return {{{-2,-2},{2,2},0.},{{.14,-.5},{.16,.5},.08}};
         }
     };
+    ends.fill(std::vector<Eigen::Vector3d>(3,Eigen::Vector3d(.30,0,0)));
     SwingTrajectoryPlanner trackingReserve(crossingConfig,4);
     trackingReserve.setTerrainInterface(std::make_shared<LowBar>());
     trackingReserve.setLegClearance([](size_t,double,const Eigen::Vector3d&) { return -.01; });
@@ -467,10 +495,28 @@ void filterChecks() {
             "full contract silently dropped the position tube");
     const auto geometryOnly = filter.filterExecution(corridor,state,Eigen::Vector3d::Zero(),0.5,0.002);
     require(geometryOnly.status==SafetyFilterStatus::GeometryOnly &&
-            geometryOnly.tubeStatus==SafetyFilterStatus::TubeEntry,
+            geometryOnly.tubeStatus==SafetyFilterStatus::TubeEntry && geometryOnly.tubeRowCount==0,
             "tube failure disabled feasible geometry or was mislabeled as full contract");
     require((geometryOnly.accelerationA*geometryOnly.acceleration-geometryOnly.accelerationB).maxCoeff()<1e-6,
             "geometry fallback did not retain hard rows");
+    require(geometryOnly.acceleration.norm()<1e-8,
+            "geometry fallback changed a feasible nominal input");
+    // Outward motion must brake before the positional limit, including at
+    // t=0 where a first-order position CBF has no control coefficient.
+    SwingSafetyFilter::FootState braking;
+    braking.position = braking.positionError = Eigen::Vector3d(.006,0,0);
+    braking.velocity = braking.velocityError = Eigen::Vector3d(.02,0,0);
+    const auto brake = filter.filter(box(),braking,Eigen::Vector3d::Zero(),.5,.005);
+    require(brake.active() && brake.acceleration.x() < -.1,
+            "position HOCBF failed to brake outward error inside tube");
+    require(brake.tubeRowBegin > 0 && brake.tubeRowCount > 0 &&
+            brake.tubeRowBegin + brake.tubeRowCount < brake.activeRows,
+            "tube row range must keep geometry and input rows outside it");
+    auto missing = box(); missing.valid = false;
+    require(filter.filterExecution(missing,braking,Eigen::Vector3d::Zero(),.1,.005).status==
+            SafetyFilterStatus::NoCorridor,"missing geometry triggered an uncertified WBC correction");
+    require(filter.filter(missing,braking,Eigen::Vector3d::Zero(),.1,.005).status==
+            SafetyFilterStatus::NoCorridor,"execution fallback weakened strict admission");
     state.position.x()=1.01;
     require(!filter.filterExecution(corridor,state,Eigen::Vector3d::Zero(),0.5,0.002).active(),
             "geometry fallback bypassed a violated barrier entry");

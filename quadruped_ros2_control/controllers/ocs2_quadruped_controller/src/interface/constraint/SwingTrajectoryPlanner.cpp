@@ -127,6 +127,39 @@ namespace ocs2::legged_robot {
             return createHeightBSpline(Eigen::VectorXd::Constant(kStanceHeightControlPoints, height), 0.0, 1.0);
         }
 
+        // A continuation comparison only: unknown columns remain uncertified.
+        // A sampled absence of known collision is not a continuous certificate.
+        bool knownFootCollision(const TerrainInterface& terrain,const BSpline& reference,
+                double start,double end,double footRadius,double trackingMargin,
+                const Eigen::Vector3d& liftOff,const Eigen::Vector3d& touchDown) {
+            for (int sample=1;sample<40;++sample) {
+                const double phase=sample/40.,t=start+(end-start)*phase;
+                const double s=2*std::min(phase,1-phase);
+                const double envelope=s*s*s*(10+s*(-15+6*s));
+                const double radius=footRadius+trackingMargin*envelope;
+                Eigen::Vector3d centre=reference.getPosition(t);
+                centre.z()+=footRadius;
+                const auto pad=Eigen::Vector2d::Constant(radius).eval();
+                try {
+                    auto prisms=terrain.getCollisionPrisms(centre.head<2>()-pad,centre.head<2>()+pad);
+                    prisms.erase(std::remove_if(prisms.begin(),prisms.end(),
+                        [](const auto& prism){return !std::isfinite(prism.height);}),prisms.end());
+                    const auto& support=phase<=.5 ? liftOff:touchDown;
+                    for (auto& prism:prisms) {
+                        const double distance=(prism.minXY-support.head<2>())
+                            .cwiseMax(support.head<2>()-prism.maxXY).cwiseMax(0.0).norm();
+                        if (distance<=footRadius && std::abs(prism.height-support.z())<=.005)
+                            prism.height-=std::max(0.0,prism.height-support.z())*(1-envelope);
+                    }
+                    if (!prisms.empty() && capsuleTerrainClearance(prisms,centre,centre,radius)<-1e-4)
+                        return true;
+                } catch (const TerrainUnavailable&) {
+                    // The independently rebuilt corridor still rejects unknown.
+                }
+            }
+            return false;
+        }
+
         bool clearLegReference(const SwingTrajectoryPlanner::LegClearance& clearance,size_t leg,
                                const BSpline& curve,double start,double end,int intervals) {
             if (!clearance) return true;
@@ -672,12 +705,13 @@ namespace ocs2::legged_robot {
                     // 完整摆动 QP：固定该初值的 XY 时序，优化自由 Z 控制点，并检查脚部和小腿几何。
                     auto optimized=optimize(referenceSpline);
                     auto footFeasibleFallback=optimized.footFeasibleFallback;
+                    std::shared_ptr<BSpline> clearanceSeed;
                     // 若台阶附近首个 XY 时序无解，改用“先抬脚再前移”的初值重试同一约束问题。
                     if (!optimized.valid() && (raisedObstacle || std::abs(liftOff.z()-touchDown.z())>.02)) {
                         // A riser can make the rounded seed's fixed XY timing
                         // infeasible. Try lifting before transfer in the SAME
-                        // constrained minimum-total-jerk problem. This seed is
-                        // never published when optimization fails.
+                        // constrained minimum-total-jerk problem. Level-obstacle
+                        // continuation may retain it only after the checks below.
                         constexpr int count=11;
                         BSpline seed(5);
                         seed.setKnots(seed.generateKnots(count,swingStartTime,swingFinalTime));
@@ -694,6 +728,15 @@ namespace ocs2::legged_robot {
                         seed.setControlPoints(
                             Eigen::VectorXd::Constant(count,liftOff.x())+transfer*(touchDown.x()-liftOff.x()),
                             Eigen::VectorXd::Constant(count,liftOff.y())+transfer*(touchDown.y()-liftOff.y()),z);
+                        if (raisedObstacle && std::abs(liftOff.z()-touchDown.z())<=.02) {
+                            const auto bounds=swingDerivativeBounds(seed);
+                            if (bounds.allFinite() && bounds.row(0).maxCoeff()<=config_.terrainQpConfig.maxVelocity &&
+                                bounds.row(1).maxCoeff()<=config_.terrainQpConfig.maxAcceleration &&
+                                bounds.row(2).maxCoeff()<=config_.terrainQpConfig.maxJerk &&
+                                !knownFootCollision(*terrainInterface_,seed,swingStartTime,swingFinalTime,
+                                    config_.footRadius,config_.terrainQpConfig.trackingMargin,liftOff,touchDown))
+                                clearanceSeed=std::make_shared<BSpline>(seed);
+                        }
                         optimized=optimize(seed);
                         if (!footFeasibleFallback) footFeasibleFallback=optimized.footFeasibleFallback;
                     }
@@ -723,51 +766,23 @@ namespace ocs2::legged_robot {
                     // 因此“QP 准入失败”和“最终整机未通过”不是同一个事件。
                     if (!optimized.valid()) {
                         // guardrail: QP infeasible or output certification failed.
-                        // Retain a foot-feasible QP curve when whole-leg checks
-                        // fail; only use the original seed when that QP failed.
-                        // This continuation has no whole-leg safety certificate.
+                        // For a raised obstacle between level supports, keep
+                        // the QP's foot clearance even if the calf check failed.
+                        // The continuation still needs its own certificate.
                         if (config_.terrainQpConfig.verbose) {
                             std::cerr << "Swing terrain-QP fallback for leg " << j
                                       << " at " << std::to_string(initTime) << " in ["
                                       << std::to_string(swingStartTime) << ", "
                                       << std::to_string(swingFinalTime) << "].\n";
                         }
-                        const BSpline* continuation=&referenceSpline;
-                        if (footFeasibleFallback) for (int sample=1;sample<40;++sample) {
-                            const double phase=sample/40.;
-                            const double t=swingStartTime+(swingFinalTime-swingStartTime)*phase;
-                            const double s=2*std::min(phase,1-phase);
-                            const double envelope=s*s*s*(10+s*(-15+6*s));
-                            const double radius=config_.footRadius+config_.terrainQpConfig.trackingMargin*envelope;
-                            Eigen::Vector3d centre=referenceSpline.getPosition(t);
-                            centre.z()+=config_.footRadius;
-                            const auto pad=Eigen::Vector2d::Constant(radius).eval();
-                            try {
-                                auto prisms=terrainInterface_->getCollisionPrisms(centre.head<2>()-pad,centre.head<2>()+pad);
-                                prisms.erase(std::remove_if(prisms.begin(),prisms.end(),
-                                    [](const auto& prism) { return !std::isfinite(prism.height); }),prisms.end());
-                                // Match the foot QP's C2 treatment of a measured
-                                // support/map residual; it is not a raised bar.
-                                const auto& support=phase<=.5 ? liftOffPosition:touchDownPosition;
-                                for (auto& prism:prisms) {
-                                    const double distance=(prism.minXY-support.head<2>())
-                                        .cwiseMax(support.head<2>()-prism.maxXY).cwiseMax(0.0).norm();
-                                    if (distance<=config_.footRadius && std::abs(prism.height-support.z())<=.005)
-                                        prism.height-=std::max(0.0,prism.height-support.z())*(1-envelope);
-                                }
-                                // All queried columns can be unobserved. Then
-                                // there is no known collision witness to test;
-                                // the separate certificate still rejects unknown.
-                                if (!prisms.empty() &&
-                                    capsuleTerrainClearance(prisms,centre,centre,radius)<-1e-4) {
-                                    continuation=footFeasibleFallback.get();
-                                    break;
-                                }
-                            } catch (const TerrainUnavailable&) {
-                                // Unknown is never certified. This check only
-                                // replaces a seed with a known collision witness.
-                            }
-                        }
+                        const bool preferFootClearance = raisedObstacle &&
+                            std::abs(liftOff.z()-touchDown.z())<=.02;
+                        const BSpline* continuation=footFeasibleFallback && preferFootClearance ?
+                            footFeasibleFallback.get():clearanceSeed ? clearanceSeed.get():&referenceSpline;
+                        if (footFeasibleFallback && !preferFootClearance &&
+                            knownFootCollision(*terrainInterface_,referenceSpline,swingStartTime,swingFinalTime,
+                                config_.footRadius,config_.terrainQpConfig.trackingMargin,liftOff,touchDown))
+                            continuation=footFeasibleFallback.get();
                         const BSpline& fallback=*continuation;
                         feetHeightTrajectories_[j].push_back(fallback);
                         terrainCorridors_[j].back() = certifyReference(fallback,

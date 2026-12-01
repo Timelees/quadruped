@@ -203,7 +203,7 @@ def main():
             im=axes[i].imshow(matrix,origin='lower',aspect='equal',interpolation='nearest',vmin=0,vmax=1,cmap=cmap)
             axes[i].grid(False)
             axes[i].set_xticks(range(len(times)),[f'{t*1000:.0f}' for t in times],
-                              rotation=45,ha='right',rotation_mode='anchor')
+                              rotation=0,ha='center')
             axes[i].set_yticks(range(len(heights)),[f'{h*100:.0f}' for h in heights])
             axes[i].set_xlabel('Requested time at reveal (ms)' if i==2 else 'Remaining swing time (ms)')
             axes[i].set_title(['a  Plan pass','b  Offline admission',f'c  {execution_engine} passage'][i])
