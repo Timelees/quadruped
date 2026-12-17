@@ -112,10 +112,10 @@ ocs2_quadruped_controller:
       - RR_foot_force
 
     # 状态估计器类型: error_state_kalman, linear_kalman, ground_truth
-    estimator_type: "linear_kalman"
+    estimator_type: "error_state_kalman"
 
     # 是否启动感知 true: 感知运动  false: 盲走
-    enable_perceptive: true
+    enable_perceptive: false
     planar_terrain_max_age: 1.0
     planar_terrain_future_tolerance: 0.2
     planar_terrain_center_jump_threshold: 0.6

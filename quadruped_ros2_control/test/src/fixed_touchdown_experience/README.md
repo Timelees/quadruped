@@ -154,3 +154,7 @@ D=data/tracking_repeats_new
 位置误差取 Gazebo 足端球心相对实际 WBC 目标的欧氏距离，真值插值间隔上限为 20 ms。联合判据在排除接触过渡的核心段检查估计位置、速度、耦合界及测量预留，以已接受 B-Spline 为参考。未记录样条的历史批次以 WBC 目标为参考，`tube_reference` 字段记录这一口径。两类指标分别用各自有效样本作为分母。
 
 `analysis/trials.csv` 和 `analysis/swings.csv` 保存四项指标及分母核查所需的计数。`analysis/samples.csv.gz` 保存前进阶段四腿的计划摆动样本及对应误差，包含未完成摆动和失败前的有效数据。原始采集日志和历史实验归档可用于追溯。
+
+## 2026-12-01 当前控制器剩余时间重跑
+
+已按 `mujoco_remaining_time_reference` 原协议完成420轮（42格×10种子，0.175 m/s），242轮通过。新数据及版本快照见 [data/mujoco_remaining_time_20261201/README.md](data/mujoco_remaining_time_20261201/README.md)。`figure/idea_dev_20261129/` 中 `remaining_time_feasibility` 与 `mujoco_remaining_time_reference` 的 PNG/SVG/PDF 已更新；前者 a/b 保留历史离线数据，c 使用本次闭环结果。旧图与旧源表已备份到新批次 `previous_outputs/`，历史原始数据不改写。
