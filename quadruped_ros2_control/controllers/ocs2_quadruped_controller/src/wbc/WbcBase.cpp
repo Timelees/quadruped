@@ -284,6 +284,22 @@ namespace ocs2::legged_robot
         return feet;
     }
 
+    void WbcBase::setTouchdownSchedule(const ModeSchedule& schedule, scalar_t now)
+    {
+        landing_blend_.fill(0.);
+        if (landing_window_ <= 0.) return;
+        for (size_t k = 0; k < schedule.eventTimes.size(); ++k) {
+            const scalar_t remaining = schedule.eventTimes[k] - now;
+            if (remaining > landing_window_) break;
+            if (remaining < 0.) continue;
+            const auto stance = modeNumber2StanceLeg(schedule.modeSequence[k+1]);
+            const scalar_t u = 1. - remaining / landing_window_;
+            for (size_t leg = 0; leg < stance.size(); ++leg)
+                if (stance[leg] && landing_blend_[leg] == 0.)
+                    landing_blend_[leg] = u*u*(3. - 2.*u);
+        }
+    }
+
     Task WbcBase::formulateSwingLegTask(const Eigen::Matrix<scalar_t,3,4>* feasibleAcceleration)
     {
         ee_kinematics_->setPinocchioInterface(pinocchio_interface_measured_);
@@ -317,6 +333,17 @@ namespace ocs2::legged_robot
                 // Fall back to the MPC PD target when no accepted swing is available.
                 vector3_t baselineAccel = swing_kp_ * (posDesired[i] - posMeasured[i]) +
                     swing_kd_ * (velDesired[i] - velMeasured[i]);
+                // Flat ground: the rolling sphere's bottom point should approach
+                // zero tangential speed. Leave vertical clearance tracking intact.
+                const scalar_t blend = landing_blend_[i];
+                if (blend > 0.) {
+                    const auto motion = getFrameVelocity(pinocchio_interface_measured_.getModel(),
+                        pinocchio_interface_measured_.getData(), info_.endEffectorFrameIndices[i],
+                        pinocchio::LOCAL_WORLD_ALIGNED);
+                    const vector3_t slip = motion.linear() - motion.angular().cross(foot_radius_ * vector3_t::UnitZ());
+                    baselineAccel.head<2>() *= 1. - blend;
+                    baselineAccel.head<2>() -= blend * landing_gain_ * slip.head<2>();
+                }
                 SwingReference reference;
                 const bool haveReference = swing_reference_callback_ && swing_reference_callback_(i,reference);
                 if (haveReference) {
@@ -435,6 +462,11 @@ namespace ocs2::legged_robot
             std::cerr << "\n #### Swing Leg Task:";
             std::cerr << "\n #### =============================================================================\n";
         }
+        landing_window_ = pt.get<scalar_t>(prefix + "landingWindow", 0.);
+        landing_gain_ = pt.get<scalar_t>(prefix + "landingGain", 0.);
+        foot_radius_ = pt.get<scalar_t>("swing_trajectory_config.footRadius", 0.);
+        if (landing_window_ > 0. && !(landing_gain_ > 0. && foot_radius_ > 0.))
+            throw std::invalid_argument("Landing control requires positive landingGain and footRadius");
         loadData::loadPtreeValue(pt, swing_kp_, prefix + "kp", verbose);
         loadData::loadPtreeValue(pt, swing_kd_, prefix + "kd", verbose);
 

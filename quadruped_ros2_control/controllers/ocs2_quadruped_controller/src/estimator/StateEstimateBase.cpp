@@ -69,27 +69,36 @@ namespace ocs2::legged_robot
 
     void StateEstimateBase::updateImu()
     {
-        quat_ = {
-            ctrl_component_.imu_state_interface_[0].get().get_value(),
-            ctrl_component_.imu_state_interface_[1].get().get_value(),
-            ctrl_component_.imu_state_interface_[2].get().get_value(),
-            ctrl_component_.imu_state_interface_[3].get().get_value()};
+        if (imuSource_) {
+            quat_ = imuSource_->quat_;
+            angular_vel_local_ = imuSource_->angular_vel_local_;
+            linear_accel_local_ = imuSource_->linear_accel_local_;
+            orientationCovariance_ = imuSource_->orientationCovariance_;
+            angularVelCovariance_ = imuSource_->angularVelCovariance_;
+            linearAccelCovariance_ = imuSource_->linearAccelCovariance_;
+        } else {
+            quat_ = {
+                ctrl_component_.imu_state_interface_[0].get().get_value(),
+                ctrl_component_.imu_state_interface_[1].get().get_value(),
+                ctrl_component_.imu_state_interface_[2].get().get_value(),
+                ctrl_component_.imu_state_interface_[3].get().get_value()};
 
-        angular_vel_local_ = {
-            ctrl_component_.imu_state_interface_[4].get().get_value(),
-            ctrl_component_.imu_state_interface_[5].get().get_value(),
-            ctrl_component_.imu_state_interface_[6].get().get_value()};
+            angular_vel_local_ = {
+                ctrl_component_.imu_state_interface_[4].get().get_value(),
+                ctrl_component_.imu_state_interface_[5].get().get_value(),
+                ctrl_component_.imu_state_interface_[6].get().get_value()};
 
-        linear_accel_local_ = {
-            ctrl_component_.imu_state_interface_[7].get().get_value(),
-            ctrl_component_.imu_state_interface_[8].get().get_value(),
-            ctrl_component_.imu_state_interface_[9].get().get_value()};
+            linear_accel_local_ = {
+                ctrl_component_.imu_state_interface_[7].get().get_value(),
+                ctrl_component_.imu_state_interface_[8].get().get_value(),
+                ctrl_component_.imu_state_interface_[9].get().get_value()};
 
-        // 从硬件接口读取协方差矩阵
-        for (size_t i = 0; i < 9; ++i) {
-            orientationCovariance_(i) = ctrl_component_.imu_state_interface_[10 + i].get().get_value();
-            angularVelCovariance_(i) = ctrl_component_.imu_state_interface_[19 + i].get().get_value();
-            linearAccelCovariance_(i) = ctrl_component_.imu_state_interface_[28 + i].get().get_value();
+            // 从硬件接口读取协方差矩阵
+            for (size_t i = 0; i < 9; ++i) {
+                orientationCovariance_(i) = ctrl_component_.imu_state_interface_[10 + i].get().get_value();
+                angularVelCovariance_(i) = ctrl_component_.imu_state_interface_[19 + i].get().get_value();
+                linearAccelCovariance_(i) = ctrl_component_.imu_state_interface_[28 + i].get().get_value();
+            }
         }
 
         rotation_matrix = getRotationMatrixFromZyxEulerAngles(quatToZyx(quat_)); // body->world

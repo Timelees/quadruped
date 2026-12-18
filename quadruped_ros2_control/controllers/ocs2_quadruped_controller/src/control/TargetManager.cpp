@@ -35,7 +35,8 @@ namespace ocs2::legged_robot
     {
         default_joint_state_ = vector_t::Zero(12);
         // // 从配置文件加载参数
-        loadData::loadCppDataType(reference_file, "comHeight", command_height_);
+        loadData::loadCppDataType(reference_file, "comHeight", nominal_height_);
+        command_height_ = nominal_height_;
         loadData::loadEigenMatrix(reference_file, "defaultJointState", default_joint_state_);
         loadData::loadCppDataType(task_file, "mpc.timeHorizon", time_to_target_);
         loadData::loadCppDataType(reference_file, "targetRotationVelocity", target_rotation_velocity_);
@@ -84,8 +85,9 @@ namespace ocs2::legged_robot
         return {timeTrajectory, stateTrajectory, inputTrajectory};
     }
 
-    void TargetManager::update(SystemObservation& observation)
+    void TargetManager::update(SystemObservation& observation, scalar_t supportOffset)
     {
+        command_height_ = nominal_height_ + supportOffset;
         // Body-frame command: linear (vx,vy,vz), yaw rate about base z (maps to state theta_base_z).
         vector_t cmdGoal = vector_t::Zero(6);
         scalar_t pitch_target = 0.0;

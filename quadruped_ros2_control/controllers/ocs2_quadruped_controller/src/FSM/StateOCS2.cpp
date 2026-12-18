@@ -389,6 +389,10 @@ namespace ocs2::legged_robot
 
         applySafetyFilter(period.seconds(), *wbc_, swing_policy_observer_ ? swing_policy_observer_->active() : nullptr);
 
+        // Terrain-aware policies retain their admitted swing tracking law.
+        if (!swing_planner_)
+            wbc_->setTouchdownSchedule(ctrl_component_->mpc_mrt_interface_->getPolicy().modeSchedule_,
+                                       ctrl_component_->observation_.time);
         wbc_->setExperimentTime(ctrl_component_->observation_.time);
         wbc_timer_.startTimer();
         vector_t x = wbc_->update(optimized_state_, optimized_input_, ctrl_component_->measured_rbd_state_,
@@ -529,6 +533,18 @@ namespace ocs2::legged_robot
         vector_t vel_des = centroidal_model::getJointVelocities(optimized_input_,
                                                                 ctrl_component_->legged_interface_->
                                                                 getCentroidalModelInfo());
+
+        // The motor PD runs after the QP. Fade its MPC velocity reference
+        // toward the WBC mid-step prediction so it does not drive the foot
+        // forward while the swing task brakes it.
+        for (size_t leg = 0; leg < 4; ++leg) {
+            const double blend = wbc_->landingBlend(leg);
+            if (stanceNow[leg] || blend == 0.) continue;
+            const auto predicted = ctrl_component_->measured_rbd_state_.tail(12).segment<3>(3*leg)
+                + (0.5 * period.seconds()) * x.segment<3>(6+3*leg);
+            auto target = vel_des.segment<3>(3*leg);
+            target += blend * (predicted - target);
+        }
 
         if (publishDiagnostics) {
             last_diagnostics_time_ = ctrl_component_->observation_.time;

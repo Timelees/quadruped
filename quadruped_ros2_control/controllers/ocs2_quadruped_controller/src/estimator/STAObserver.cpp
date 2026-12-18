@@ -1,5 +1,5 @@
 #include "ocs2_quadruped_controller/estimator/STAObserver.h"
-#include "ocs2_quadruped_controller/estimator/ErrorStateKalmanFilter.h"
+#include "ocs2_quadruped_controller/estimator/NonlinearFilterBase.h"
 #include <algorithm>
 #include <cmath>
 
@@ -150,8 +150,8 @@ namespace ocs2::legged_robot
 
         if (!gate_open)
         {
-            // 门控关闭：保留 z1 前馈，停止 K1/K2 滑模学习。
-            z_block = z_pred_block + z1_prev_block * dt;
+            // 同步到有限后验，防止预测漂出门限后永久拒绝更新。
+            z_block = z_pred_block + z1_prev_block * dt + e_block;
             z1_block = gated_decay_ * z1_prev_block;
         }
         else
@@ -193,7 +193,7 @@ namespace ocs2::legged_robot
 
         if (!gate_open)
         {
-            z_q_ = z_q_ff;
+            z_q_ = normalizeQuaternion(z_q_ff * Sophus::SO3d::exp(e_rot).unit_quaternion());
             z1_rot = gated_decay_ * z1_prev_rot;
         }
         else
@@ -235,6 +235,12 @@ namespace ocs2::legged_robot
         const Eigen::Vector3d v_meas = state.v;
         const Eigen::Quaterniond q_meas = normalizeQuaternion(state.q);
 
+        if (!dynamics.valid || !dynamics.accel_world.allFinite() ||
+            !dynamics.delta_theta_body.allFinite())
+        {
+            reset(state);
+            return;
+        }
         predictNominalState(dt, dynamics);
 
         // 残差对齐到“动力学预测 + 上一时刻扰动前馈”后的 observer 预测状态，
@@ -318,12 +324,145 @@ namespace ocs2::legged_robot
         }
         Q_d /= static_cast<double>(n);
 
-        Q_d += STADisturbanceCov::Identity() * covariance_regularization_;
+        // 对行列成对缩放，保留相关性和半正定性，再补正则项。
+        const double limit = max_covariance_ - covariance_regularization_;
         for (int i = 0; i < STADisturbance::DISTURBANCE_DIM; ++i)
         {
-            Q_d(i, i) = std::clamp(Q_d(i, i), covariance_regularization_, max_covariance_);
+            if (Q_d(i, i) > limit)
+            {
+                const double scale = std::sqrt(limit / Q_d(i, i));
+                Q_d.row(i) *= scale;
+                Q_d.col(i) *= scale;
+            }
         }
+        Q_d.diagonal().array() += covariance_regularization_;
         return 0.5 * (Q_d + Q_d.transpose());
     }
 
 } // namespace ocs2::legged_robot
+
+#include "ocs2_quadruped_controller/estimator/KinematicSTA.h"
+#include <Eigen/Cholesky>
+
+namespace ocs2::legged_robot
+{
+namespace
+{
+// Continuous boundary layer around zero. Both terms use the same axis residual.
+void twistAxis(double& z, double& d, double measured, double nominalRate,
+               double dt, double L, double boundary, double limit)
+{
+    const double prior = z + (nominalRate + d) * dt;
+    const double e = measured - prior;
+    const double norm = std::hypot(e, boundary);
+    z = prior + std::min(1., dt * 1.5 * std::sqrt(L / norm)) * e;
+    d = std::clamp(d + dt * 1.1 * L * e / norm, -limit, limit);
+}
+}
+
+void KinematicSTA::updateMomentum(double dt, const Six& measured, const Six& rate, double mass)
+{
+    if (!momentumReady || !measured.allFinite() || !rate.allFinite())
+    {
+        momentumReady = measured.allFinite() && rate.allFinite();
+        if (momentumReady) momentum = measured;
+        wrench.setZero();
+        consistency = 1.;
+        return;
+    }
+    // Normalize by mass and a 0.25 m characteristic length for angular momentum.
+    double squared = 0.;
+    for (int i=0; i<6; ++i)
+    {
+        const double scale = mass * (i<3 ? 1. : .25);
+        twistAxis(momentum[i], wrench[i], measured[i], rate[i], dt,
+                  12.*scale, .025*scale, 3.*scale);
+        squared += std::pow(wrench[i]/scale, 2);
+    }
+    // External wrench is already sensed by the IMU. Only reduce confidence.
+    consistency = std::clamp(1. / (1. + squared), .15, 1.);
+}
+
+void KinematicSTA::update(double dt, char variant, const Vec& predicted, const Vec& imuAcceleration,
+                          const Eigen::Matrix3d& velocityCov, const Feet& contactVelocity,
+                          const Eigen::Vector4d& weights, const Eigen::Vector4d& frictionUsage,
+                          double sigma, double bandwidth, double limit, double gain, double lpf)
+{
+    learning = false;
+    if (!(dt>0. && dt<.05) || !predicted.allFinite() || !imuAcceleration.allFinite()
+        || !contactVelocity.allFinite() || !weights.allFinite())
+    {
+        *this = KinematicSTA{};
+        return;
+    }
+    const double decay = std::exp(-dt/.045);
+    if ((weights.array()>0.).count()<2)
+    {
+        velocity = predicted;
+        integral *= decay;
+        output *= decay;
+        slip.setZero();
+        slipRate.setZero();
+        ready = false;
+        return;
+    }
+    const Eigen::Vector4d w = weights/weights.sum();
+    const Vec raw = contactVelocity*w;
+    if (variant >= 'F')
+    {
+        // Only relative tangential slip is observable. Require a persistent
+        // difference to the other support feet. No correction for common motion.
+        for (int i=0; i<4; ++i)
+        {
+            const Vec diff = raw - contactVelocity.col(i);
+            if (w[i]<=0. || diff.head<2>().norm() < .025)
+            {
+                slip.col(i) *= decay;
+                slipRate.col(i) *= decay;
+                continue;
+            }
+            const double confidence = std::clamp(frictionUsage[i], .15, 1.);
+            for (int j=0; j<2; ++j)
+            {
+                twistAxis(slip(j,i), slipRate(j,i), confidence*diff[j], 0., dt, 4., .01, .5);
+                slip(j,i) = std::clamp(slip(j,i), -.1, .1);
+            }
+        }
+    }
+    const Vec measured = raw + slip*w;
+    const Vec residual = measured - predicted;
+    Eigen::Matrix3d S = velocityCov;
+    S.diagonal().array() += sigma*sigma*w.squaredNorm() + 1e-8;
+    const Eigen::LDLT<Eigen::Matrix3d> ldlt(S);
+    if (ldlt.info()!=Eigen::Success || !ldlt.isPositive())
+    {
+        *this = KinematicSTA{};
+        return;
+    }
+    const double sample = residual.dot(ldlt.solve(residual));
+    nis += (1.-std::exp(-dt/.08))*(std::min(sample, 16.) - nis);
+    if (variant >= 'E')
+    {
+        // Hysteresis with slow gain increase. Isolated contact shocks cannot drive adaptation.
+        const double slope = nis>5. ? 2. : (nis<2. ? -1. : 0.);
+        multiplier = std::clamp(multiplier + dt*slope, .25, 3.);
+    }
+    if (!ready || sample>16. || !std::isfinite(sample))
+    {
+        velocity = predicted;
+        integral *= decay;
+        output *= decay;
+        ready = true;
+        return;
+    }
+    learning = true;
+    const double L = std::max(1e-4, bandwidth*bandwidth*sigma*multiplier);
+    for (int j=0; j<3; ++j)
+        twistAxis(velocity[j], integral[j], measured[j], imuAcceleration[j], dt, L, .01, limit);
+    output = lpf*output + (1.-lpf)*gain*consistency*integral;
+    const Vec delta = output-mean;
+    const double beta = 1.-std::exp(-dt/.1);
+    mean += beta*delta;
+    variance = (1.-beta)*(variance + beta*delta.cwiseProduct(delta));
+}
+}

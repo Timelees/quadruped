@@ -112,7 +112,8 @@ ocs2_quadruped_controller:
       - RR_foot_force
 
     # 状态估计器类型: error_state_kalman, linear_kalman, ground_truth
-    estimator_type: "error_state_kalman"
+    # F31 + 34D: enhanced_eskf, invariant_ekf, iterated_ekf, ukf, eskf_mean, opeskf
+    estimator_type: "opeskf"
 
     # 是否启动感知 true: 感知运动  false: 盲走
     enable_perceptive: false

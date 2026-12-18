@@ -42,6 +42,8 @@ namespace ocs2::legged_robot
         virtual void updateContactPhase();      // 更新接触相位
 
         virtual void updateImu();
+        // The primary owns its shadows and samples the IMU before running them.
+        void shareImuSample(const StateEstimateBase& primary) { imuSource_ = &primary; }
 
         virtual vector_t update(const rclcpp::Time &time, const rclcpp::Duration &period) = 0;
 
@@ -71,6 +73,7 @@ namespace ocs2::legged_robot
 
         void footPositionCorrection(std::vector<Eigen::Vector3d> &footPositions, int legNumber, const rclcpp::Time &time);    // 足端位置校正
 
+        const StateEstimateBase* imuSource_ = nullptr;
         CtrlInterfaces &ctrl_component_;
         CentroidalModelInfo info_;
 

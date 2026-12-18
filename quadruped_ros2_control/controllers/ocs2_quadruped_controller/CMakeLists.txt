@@ -54,7 +54,13 @@ add_library(${PROJECT_NAME} SHARED
         src/estimator/LinearKalmanFilter.cpp
         src/estimator/StateEstimateBase.cpp
         src/estimator/FromOdomTopic.cpp
+        src/estimator/NonlinearFilterBase.cpp
         src/estimator/ErrorStateKalmanFilter.cpp
+        src/estimator/MeanESKF.cpp
+        src/estimator/InvariantEKF.cpp
+        src/estimator/IteratedEKF.cpp
+        src/estimator/UKF.cpp
+        src/estimator/OPESKF.cpp
         src/estimator/ContactEstimator.cpp
         src/estimator/STAObserver.cpp
 

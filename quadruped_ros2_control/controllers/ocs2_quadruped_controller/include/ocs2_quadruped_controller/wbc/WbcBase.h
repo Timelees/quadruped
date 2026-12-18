@@ -6,6 +6,7 @@
 
 #include "Task.h"
 #include <array>
+#include <ocs2_core/reference/ModeSchedule.h>
 #include <functional>
 #include "ocs2_quadruped_controller/interface/constraint/SwingSafetyFilter.h"
 
@@ -44,6 +45,8 @@ namespace ocs2::legged_robot
         };
         using SwingReferenceCallback = std::function<bool(size_t, SwingReference&)>;
         void setSwingReferenceCallback(SwingReferenceCallback callback) { swing_reference_callback_ = std::move(callback); }
+        void setTouchdownSchedule(const ModeSchedule& schedule, scalar_t now);
+        scalar_t landingBlend(size_t leg) const { return landing_blend_[leg]; }
         // Set only for executed WBC, never admission previews. Export is opt-in.
         void setExperimentTime(double time) { experiment_time_ = time; }
         bool solutionValid() const { return solution_valid_; }
@@ -135,6 +138,8 @@ namespace ocs2::legged_robot
 
         // Task Parameters:
         vector_t torque_limits_;
+        std::array<scalar_t, 4> landing_blend_{};
+        scalar_t landing_window_{}, landing_gain_{}, foot_radius_{};
         scalar_t friction_coeff_{}, swing_kp_{}, swing_kd_{};
         scalar_t safetyJointDamping_ = 0.0, safetyJointFriction_ = 0.0;
         Vector6 base_position_cost_=Vector6::Zero(), base_momentum_cost_=Vector6::Zero();

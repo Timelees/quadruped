@@ -1,0 +1,41 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CyberDog · Gazebo 位置偏差</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;max-width:1250px;padding:3vw;color:#182d40;background:#f3f6f8;font:15px system-ui,sans-serif;font-variant-numeric:tabular-nums}h1{font-size:29px;margin:6px 0}small{color:#08756f;font-weight:700;letter-spacing:2px}p,footer{color:#53697a;line-height:1.65}section{background:white;border:1px solid #dbe4eb;border-radius:13px;padding:18px;margin:14px 0;overflow:auto}select,button{background:white;font:inherit;border:1px solid #bfced8;border-radius:7px;padding:7px 11px;color:inherit;cursor:pointer}button:hover{background:#e0eff0}header{display:flex;gap:10px;flex-wrap:wrap;align-items:center}canvas{display:block;width:100%;height:340px;cursor:crosshair}table{border-collapse:collapse;width:100%;white-space:nowrap}td,th{padding:9px 12px;border-bottom:1px solid #e2e9ef;text-align:right}td:first-child,th:first-child{text-align:left}th{font-size:13px;color:#53697a}label,input{cursor:pointer}input{margin-right:9px}b{font-weight:650}.best{background:#e6f6f1;font-weight:bold}#read{margin:8px 0 0;color:#53697a}#legend{display:flex;gap:13px;flex-wrap:wrap;padding:10px 0}#legend label{font-weight:bold}
+</style>
+<small>CYBERDOG　/　GAZEBO</small><h1>估计轨迹与真值的位置偏差</h1>
+<p>每个场景由 A 控制机器人。八种估计器使用同一批传感器样本。勾选方案叠加比较，移动指针查看对应时间的误差。</p>
+<header><select id="route" aria-label="场景"></select><select id="kind" aria-label="视图"><option>三维位置偏差 · mm</option><option>起步后相对漂移 · mm</option><option>X 偏差 · mm</option><option>Y 偏差 · mm</option><option>Z 偏差 · mm</option><option>世界系 XY 轨迹 · m</option></select>
+<button id="all">全部</button><button id="focusBtn">KF / A / F</button><button id="closeBtn">F / G</button></header>
+<section><div id="legend"></div><canvas id="plot"></canvas><div id="read"></div></section>
+<section><table><thead><tr><th>方案</th><th>ATE pos · mm</th><th>ATE att · mrad</th><th>RPE pos · mm</th><th>RPE att · mrad</th></tr></thead><tbody id="rows"></tbody></table></section>
+<footer>表中绿色标注各列最小值。指标使用全部时间戳，位置未经起点对齐，RPE 间隔为真值弧长 1 m。折线最多展示 1501 个时间点，重合时可取消勾选。相对漂移仅在图中扣除初始平移偏差。XY 视图的黑色虚线为 Gazebo 真值。</footer>
+<script>
+const data=/*DATA*/{}, $=x=>document.getElementById(x), names=['KF',...'ABCDEFG'], colors=['#637387','#0069b2','#e17207','#9b4e8b','#af3645','#5c58b7','#00846c','#222d3b'], labels=['线性 KF','ESKF','原三通道 STA','动力学速度通道','运动学速度 STA','D + 自适应增益','E + 相对滑移','F + 动量一致性'];
+const titles={straight:'直线',left:'左转',right:'右转',circle:'圆形',curve:'曲线',friction:'低摩擦',payload:'质量和惯量失配',imu:'加计偏置与噪声',uneven:'起伏地面',push:'横向推力'};
+const route=$('route'),kind=$('kind'),canvas=$('plot'),ctx=canvas.getContext('2d');
+for(const k in data)route.add(new Option(titles[k],k));
+$('legend').innerHTML=names.map((n,i)=>'<label style="color:'+colors[i]+'"><input type=checkbox style="accent-color:'+colors[i]+'">'+n+'</label>').join('');
+let checks=[...document.querySelectorAll('input')];
+function select(list){checks.forEach((e,i)=>e.checked=list.includes(names[i]));draw()}
+function table(){
+const d=data[route.value];
+$('rows').innerHTML=names.map((n,i)=>'<tr><td style="color:'+colors[i]+'"><b>'+n+'</b>　'+labels[i]+'</td>'+d.metrics[n].map((x,j)=>'<td class="'+(x===Math.min(...names.map(k=>d.metrics[k][j]))?'best':'')+'">'+(1000*x).toFixed(5)+'</td>').join('')+'</tr>').join('')}
+function draw(pointer){
+const d=data[route.value], k=kind.selectedIndex,xy=k===5, W=canvas.clientWidth,H=canvas.clientHeight,r=window.devicePixelRatio||1;
+canvas.width=W*r;canvas.height=H*r;ctx.scale(r,r);
+const groups=names.filter((n,i)=>checks[i].checked).map(n=>({n,c:colors[names.indexOf(n)],p:d.error[n].map((v,i)=>xy?[d.gt[i][0]+v[0]/1000,d.gt[i][1]+v[1]/1000]:[d.t[i],k>=2?v[k-2]:Math.hypot(...v.map((x,j)=>x-(k?d.error[n][0][j]:0)))])}));
+if(xy)groups.push({n:'真值',c:'#111',p:d.gt});
+if(!groups.length){$('read').textContent='请选择方案';return}
+let a=Infinity,b=-Infinity,l=Infinity,h=-Infinity;
+for(const g of groups)for(const [x,y] of g.p){a=Math.min(a,x);b=Math.max(b,x);l=Math.min(l,y);h=Math.max(h,y)}
+let w=W-94,q=H-57;if(xy){let s=Math.max((b-a)/w,(h-l)/q)*1.05,m=(a+b)/2,v=(l+h)/2;a=m-w*s/2;b=a+w*s;l=v-q*s/2;h=l+q*s}else{let pad=Math.max(.00001,(h-l)*.06);h+=pad;l=k<2?Math.max(0,l-pad):l-pad}
+const X=x=>67+(x-a)/(b-a)*w,Y=y=>15+(h-y)/(h-l)*q;
+ctx.font='12px system-ui';ctx.fillStyle='#52697a';
+for(let j=0;j<=5;j++){let f=j/5,x=a+(b-a)*f,y=l+(h-l)*f;ctx.strokeStyle='#e3ebef';ctx.beginPath();ctx.moveTo(67,Y(y));ctx.lineTo(67+w,Y(y));ctx.stroke();ctx.textAlign='right';ctx.fillText(y.toFixed(h-l<1?4:2),60,Y(y)+4);ctx.textAlign='center';ctx.fillText(x.toFixed(1),X(x),H-23)}
+ctx.fillText(xy?'X (m)  /  Y (m)':'时间 (s)',W/2,H-5);
+for(let g of groups){ctx.strokeStyle=g.c;ctx.lineWidth=g.n==='真值'?1.6:2;ctx.setLineDash(g.n==='真值'?[4,4]:g.n==='G'?[6,5]:[]);ctx.beginPath();g.p.forEach(([x,y])=>ctx.lineTo(X(x),Y(y)));ctx.stroke()}
+ctx.setLineDash([]);let i=d.t.length-1;if(Number.isFinite(pointer)&&!xy){i=Math.min(i,Math.max(0,Math.round((pointer-67)/w*i)));ctx.beginPath();ctx.moveTo(X(d.t[i]),15);ctx.lineTo(X(d.t[i]),15+q);ctx.strokeStyle='#90a5b5';ctx.stroke()}
+$('read').innerHTML=d.t[i].toFixed(3)+' s　'+groups.map(g=>'<b style="color:'+g.c+'">'+g.n+' '+(xy?g.p[i].slice(0,2).map(x=>x.toFixed(3)).join(', '):g.p[i][1].toFixed(4))+'</b>').join('　')}
+route.onchange=()=>{table();draw()};kind.onchange=()=>draw();checks.forEach(e=>e.onchange=()=>draw());$('all').onclick=()=>select(names);$('focusBtn').onclick=()=>select(['KF','A','F']);$('closeBtn').onclick=()=>select(['F','G']);canvas.onpointermove=e=>draw(e.offsetX);window.onresize=()=>draw();table();$('focusBtn').click();
+</script></html>

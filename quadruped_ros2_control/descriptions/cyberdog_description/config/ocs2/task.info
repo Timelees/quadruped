@@ -409,6 +409,8 @@ frictionConeTask
 
 swingLegTask
 {
+    landingWindow        0.025   // [s] 盲走落足前水平减速窗口，0 关闭
+    landingGain          220.0    // [1/s] 球足底部切向速度反馈
     kp                   400
     kd                   30    ; 恢复master阻尼值，改善侧走稳定性
     actuatorSafetyModel true // requires motor_current/applied_torque hardware evidence
@@ -436,7 +438,7 @@ contactEstimator
     footForceThreshold       15.0        ; 足端力阈值 (N)，力>阈值时概率>0.5
 
     ; 卡尔曼滤波噪声参数
-    contactProcessNoise        0.998   ; 过程噪声，越大 Kalman 增益越大
+    contactProcessNoise        0.48   ; 过程噪声，越大 Kalman 增益越大
     tauMeasureNoise            0.93    ; 力观测噪声
     fheightMeasureNoise        0.841   ; 高度观测噪声
 
@@ -445,20 +447,41 @@ contactEstimator
 
 
 ; State Estimation
+odometry
+{
+    initialX          0.0     ; base XY at first estimator tick, IMU-aligned axes [m]
+    initialY          0.0
+    estimateTerrain   true    ; 	联合估计四足局部地形高度
+    followSupport     false   ; 关闭支撑面高度跟随
+    robustTouchdown   false   ; 关闭落足冲击模型
+    terrainWalk       0.0005  ; m/sqrt(s)  地形高度随机游走
+    floorSigma        0.0005  ; m  初始地面高度先验标准差
+    patchSigma        0.001   ; m  新落足地形高度不确定度
+    localHeight       false   ; 关闭独立高度模型
+    heightThreshold   0.004   ; near starting plane [m]
+    supportTransition 0       ; 0 original, 1/2 load only, 3 veto, 4/5 robust anchors 使用 ContactEstimator 触地判定
+    compareTransition false   ; Gazebo F31 paired transition diagnostics
+    contactMotion     0       ; F: 1 normal, 2 impact, 4 common slip, 8/16 noise presets
+    compareAdaptive   false   ; simulation F15/F23/F31 comparison, 31 adapts foot velocity sigma
+    compareMotion     false   ; simulation only
+    compareImpact     false   ; simulation A/F shadow pairs
+    compareHeight     false   ; optional flat-floor shadows in simulated comparison
+}
+
 kalmanFilter
 {
     is_enabled_logger           false        ; 是否开启日志
     sim_mode                    true        ; 仿真/实机模式
 
     ; LinearKalmanFilter parameters
-    footRadius                  0.02
-    imuProcessNoisePosition     0.005
-    imuProcessNoiseVelocity     0.005
-    footProcessNoisePosition    0.002
+    footRadius                  0.019
+    imuProcessNoisePosition     0.00001
+    imuProcessNoiseVelocity     0.51
+    footProcessNoisePosition    0.000016
 
-    footSensorNoisePosition     0.002
-    footSensorNoiseVelocity     0.005
-    footHeightSensorNoise       0.01
+    footSensorNoisePosition     0.000024
+    footSensorNoiseVelocity     0.0016
+    footHeightSensorNoise       0.000036
 
     highSuspectNumber           100
 
@@ -468,7 +491,7 @@ kalmanFilter
 ； ESKF参数
 ErrorStateKalmanFilter
 {
-    is_enabled_logger                 true        // 是否开启日志
+    is_enabled_logger                 false        // 是否开启日志
     sim_mode                          true        // 仿真/实机模式
 
     SwingInflate                      100.0        // 摆动相噪声放大倍数
@@ -486,21 +509,33 @@ ErrorStateKalmanFilter
     ; 核心原理：值越小 -> 信任运动学观测，观测校正作用强
     ;          值越大 -> 不信任运动学观测，更依赖IMU积分
     
-    MeasurementNoiseFootVelocity      0.005          // 足端速度观测噪声 [m/s]               
+    MeasurementNoiseFootVelocity      0.02          ; m/s
     MeasurementNoiseFootPosition      0.0045         // 足端位置观测噪声 [m]                                 
-    MeasurementNoiseFootHeight        0.003         // 足端高度观测噪声 [m] 
+    MeasurementNoiseFootHeight        0.006         // 足端高度观测噪声 [m]
                                                   
     MeasurementNoiseEncoder           0.005         // 关节编码器观测噪声 [rad] 
 
-    MeasurementNoiseAttitude          0.005        // IMU姿态软约束噪声 [rad] 
+    MeasurementNoiseAttitude          0.0005       ; rad
+    MeasurementNoiseAttitudeYaw       0.001        ; rad
+    opeskf
+    {
+        simImuPeriod       0.001    ; s, Gazebo 1 kHz orientation samples, 0 disables alignment
+        simAttitudeSigma   0.00003  ; rad, simulation only, 0 keeps common attitude noise
+    }
+    AttitudeInnovationGate            9.0          // 姿态创新平方马氏距离门限
+    SlipPositionTime                  0.020        // 滑移速度到位置不确定度的折算时间 [s]
     
     FootRadius                        0.019       // 足端半径
 
-    useSTA                            true
+    MinContactTrust                   0.55
+    useSTA                            false
+    compareEstimators                 false
     sta
     {
+        variant                       F
+        friction                      0.6
         qdWindow                      20
-        useDisturbanceCovariance      false
+        useDisturbanceCovariance      true
         epsilon                       1e-6
         qdRegularization              1e-6
         maxCovariance                 10.0
@@ -512,8 +547,8 @@ ErrorStateKalmanFilter
         {
             bandwidth                 2.0
             errorScale                0.05
-            maxDisturbance            5.0
-            distGain                  0.35
+            maxDisturbance            0.12
+            distGain                  0.10
             innovationGate            0.5
             enableLearning            true
         }
@@ -521,7 +556,7 @@ ErrorStateKalmanFilter
         {
             bandwidth                 5.0
             errorScale                0.25
-            maxDisturbance            5.0
+            maxDisturbance            1.5
             distGain                  0.1
             innovationGate            1.0
             enableLearning            true
@@ -530,8 +565,8 @@ ErrorStateKalmanFilter
         {
             bandwidth                 3.0
             errorScale                0.15
-            maxDisturbance            5.0
-            distGain                  0.15
+            maxDisturbance            0.20
+            distGain                  0.05
             innovationGate            0.3
             enableLearning            true
         }

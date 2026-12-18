@@ -28,7 +28,7 @@ namespace ocs2::legged_robot
 
         ~TargetManager() = default;
 
-        void update(SystemObservation& observation);
+        void update(SystemObservation& observation, scalar_t supportOffset = 0.);
 
         // Enable the ramped-reference path (yaw-only rotation, bounded acceleration,
         // dense trajectory). Default is the original 3-point reference with full ZYX
@@ -50,6 +50,7 @@ namespace ocs2::legged_robot
 
         vector_t default_joint_state_{};
         scalar_t command_height_{};
+        scalar_t nominal_height_{};
         scalar_t time_to_target_{};
         scalar_t target_displacement_velocity_{};
         scalar_t target_lateral_velocity_{};

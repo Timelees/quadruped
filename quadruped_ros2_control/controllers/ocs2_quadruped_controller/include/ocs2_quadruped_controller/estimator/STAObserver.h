@@ -15,7 +15,7 @@ namespace ocs2::legged_robot
         static constexpr int ROT_IDX = 6;
 
         static constexpr int STATE_DIM = 9;       // 状态总维度：p(3)+v(3)+theta(3)
-        static constexpr int ESKF_STATE_DIM = 27; // ESKF状态维度
+        static constexpr int ESKF_STATE_DIM = 31; // ESKF状态维度
     };
 
     struct STADisturbance

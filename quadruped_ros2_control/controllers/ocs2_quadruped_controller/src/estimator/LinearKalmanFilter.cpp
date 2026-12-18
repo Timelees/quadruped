@@ -9,7 +9,6 @@
 #include <cstring>
 
 #include <ocs2_quadruped_controller/estimator/LinearKalmanFilter.h>
-#include <ocs2_quadruped_controller/estimator/PositionObservation.h>
 #include <ocs2_quadruped_controller/interface/SwitchedModelReferenceManager.h>
 #include <ocs2_core/misc/LoadData.h>
 
@@ -116,15 +115,6 @@ namespace ocs2::legged_robot
             ground_truth_pub_ = node_->create_publisher<nav_msgs::msg::Odometry>("Ground_Truth", 10);
             ground_truth_enabled_ = true; // 启用 Ground Truth 对比
         }
-        // 订阅外部的定位话题，通过 RealtimeBuffer 异步接收数据
-        // 当前使用仿真真值，后续替换视觉里程计的数据
-        localization_sub_ = node_->create_subscription<nav_msgs::msg::Odometry>(
-            "Ground_Truth", 10,
-            [this](const nav_msgs::msg::Odometry::SharedPtr msg)
-            {
-                localization_buffer_.writeFromNonRT(*msg);
-                topicUpdated_ = true;
-            });
         // 初始化接触估计器
         if (use_contact_estimator_)
         {
@@ -151,9 +141,22 @@ namespace ocs2::legged_robot
         // sensor sample. The contact path previously read last tick's IMU/FK
         // together with this tick's joints, especially harmful at touchdown.
         computeForwardKinematics();
+        const auto previous = contact_flag_;
+        const auto eePos = ee_kinematics_->getPosition(vector_t());
+        if (!is_initialized_) {
+            xHat_(0) = support_.initialX;
+            xHat_(1) = support_.initialY;
+            // Start odometry at the base, with height from the support plane.
+            for (int i=0; i<numContacts_; ++i)
+                xHat_(2) += (foot_radius_ - eePos[i].z()) / numContacts_;
+            p_ *= 1e-4;
+            is_initialized_ = true;
+        }
 
         // 使用 ContactEstimator 估计足端接触状态和足端力
-        if (use_contact_estimator_ && contact_estimator_)
+        if (sharedContacts_)
+            contact_flag_ = sharedContacts_->getContactFlags();
+        else if (use_contact_estimator_ && contact_estimator_)
         {
             Eigen::Matrix<double, 12, 1> joint_torques;
             for (int i = 0; i < 12; ++i)
@@ -170,7 +173,7 @@ namespace ocs2::legged_robot
             const vector3_t p_wb = xHat_.segment<3>(0); // base world position (来自 KF 估计)
             for (int i = 0; i < 4; ++i)
             {
-                const scalar_t terrainHeight = 0.0;
+                const scalar_t terrainHeight = 0.;  // Keep contact classification independent of the fitted anchor.
                 foot_heights[i] = static_cast<double>(p_wb.z() + eePosRelWorld[i].z() - terrainHeight);
             }
 
@@ -193,11 +196,7 @@ namespace ocs2::legged_robot
             contact_estimator_->update(foot_forces, foot_heights, contact_phase, swing_phase);
 
             // 获取接触标志并更新到状态估计
-            auto contact_flags = contact_estimator_->getContactFlags();
-            for (int i = 0; i < 4; ++i)
-            {
-                contact_flag_[i] = contact_flags[i];
-            }
+            contact_flag_ = contact_estimator_->getContactFlags();
         }
         else // 原生legged controll逻辑
         {
@@ -212,7 +211,6 @@ namespace ocs2::legged_robot
         q_.block(6, 6, dimContacts_, dimContacts_) = dt * matrix_t::Identity(dimContacts_, dimContacts_);
 
         // 从基座坐标系原点（世界系原点）到足端的向量（世界系），用于观测模型
-        const auto eePos = ee_kinematics_->getPosition(vector_t());
         const auto eeVel = ee_kinematics_->getVelocity(vector_t(), vector_t());
 
         matrix_t q = matrix_t::Identity(numState_, numState_);
@@ -233,10 +231,16 @@ namespace ocs2::legged_robot
         std::array<scalar_t, 4> contact_prob = {0., 0., 0., 0.};
         if (use_contact_estimator_ && contact_estimator_)
         {
-            contact_prob = contact_estimator_->getContactProbabilities();
+            contact_prob = (sharedContacts_ ? sharedContacts_ : contact_estimator_.get())->getContactProbabilities();
         }
 
-        vector_t contactDrift = vector_t::Zero(dimContacts_);
+        const auto& schedule = executionModeSchedule();
+        const bool standing = !schedule.modeSequence.empty() && schedule.modeAtTime(controller_time_) == STANCE;
+        matrix_t H = c_;
+        vector3_t g(0, 0, -9.81);
+        const vector3_t accel = quat_ * linear_accel_local_ + g;
+        xHat_ = a_ * xHat_ + b_ * accel;
+        matrix_t pm = a_ * p_ * a_.transpose() + q;
         for (int i = 0; i < numContacts_; i++)
         {
             int i1 = 3 * i;
@@ -245,13 +249,23 @@ namespace ocs2::legged_robot
             int rIndex1 = i1;
             int rIndex2 = dimContacts_ + i1;
             int rIndex3 = 2 * dimContacts_ + i;
-            bool isContact = contact_flag_[i];
-
-            q.block(qIndex, qIndex, 3, 3) = (isContact ? 1. : high_suspect_number_) * q.block(qIndex, qIndex, 3, 3);
-            r.block(rIndex1, rIndex1, 3, 3) = (isContact ? 1. : high_suspect_number_) * r.block(rIndex1, rIndex1, 3, 3);
-            r.block(rIndex2, rIndex2, 3, 3) = (isContact ? 1. : high_suspect_number_) * r.block(rIndex2, rIndex2, 3, 3);
-            r(rIndex3, rIndex3) = (isContact ? 1. : high_suspect_number_) * r(rIndex3, rIndex3);
-
+            double trust = use_contact_estimator_ ? contact_prob[i] : 1.;
+            if (!sharedContacts_ && standing && !contact_flag_[i] && ctrl_component_.foot_force_state_interface_.size()==4 &&
+                ctrl_component_.foot_force_state_interface_[i].get().get_value() > feet_force_threshold_) {
+                contact_flag_[i] = true;
+                trust = .5;
+            }
+            const double heightScale = support_.observe(i, contact_flag_[i],
+                xHat_(2) + eePos[i].z() - foot_radius_, trust);
+            feet_heights_(i) = support_.height[i];
+            r(rIndex3,rIndex3) *= heightScale;
+            if (!contact_flag_[i]) {
+                // A swinging foot supplies neither a stationary anchor nor a zero velocity.
+                H.middleRows(rIndex1,3).setZero();
+                H.middleRows(rIndex2,3).setZero();
+                H.row(rIndex3).setZero();
+                continue;
+            }
             // Foot position observation (same as before)
             ps_.segment(3 * i, 3) = -eePos[i];
             ps_.segment(3 * i, 3)[2] += foot_radius_;
@@ -264,37 +278,52 @@ namespace ocs2::legged_robot
                 pinocchio_interface_.getData(), info_.endEffectorFrameIndices[i], pinocchio::LOCAL_WORLD_ALIGNED);
             const vector3_t rollingVelocity = -footMotion.angular().cross(vector3_t(0., 0., -foot_radius_));
             vs_.segment<3>(3 * i) = rollingVelocity - eeVel[i];
-            if (isContact) contactDrift.segment<3>(3 * i) = dt * rollingVelocity;
+            if (!previous[i]) {
+                // f = p - ps. Replace stale anchor and its cross covariance.
+                xHat_.segment<3>(qIndex) = xHat_.head<3>() - ps_.segment<3>(i1);
+                pm.middleRows(qIndex,3) = pm.topRows(3).eval();
+                pm.middleCols(qIndex,3) = pm.leftCols(3).eval();
+                pm.block<3,3>(qIndex,qIndex).diagonal().array() += footSensorNoisePosition_;
+                H.middleRows(rIndex1,3).setZero();
+                r.block<3,3>(rIndex2,rIndex2) *= high_suspect_number_;
+            } else {
+                xHat_.segment<3>(qIndex) += dt * rollingVelocity;
+            }
+            const double scale = 1. / std::pow(std::clamp(trust,.05,1.),2);
+            const double slip = (xHat_.segment<3>(3)-vs_.segment<3>(i1)).squaredNorm()/.0225;
+            r.block<3,3>(rIndex1,rIndex1) *= scale*(1.+slip);
+            r.block<3,3>(rIndex2,rIndex2) *= scale*(1.+slip);
+            r(rIndex3,rIndex3) *= scale;
         }
-
-        vector3_t g(0, 0, -9.81);
-        vector3_t accel = getRotationMatrixFromZyxEulerAngles(quatToZyx(quat_)) * linear_accel_local_ + g;
-
         vector_t y(numObserve_);
         y << ps_, vs_, feet_heights_;
-        xHat_ = a_ * xHat_ + b_ * accel;
-        xHat_.tail(dimContacts_) += contactDrift;
-        matrix_t at = a_.transpose();
-        matrix_t pm = a_ * p_ * at + q;
-        matrix_t cT = c_.transpose();
-        matrix_t yModel = c_ * xHat_;
-        matrix_t ey = y - yModel;
-        matrix_t s = c_ * pm * cT + r;
-
-        vector_t sEy = s.lu().solve(ey);
-        xHat_ += pm * cT * sEy;
-
-        matrix_t sC = s.lu().solve(c_);
-        p_ = (matrix_t::Identity(numState_, numState_) - pm * cT * sC) * pm;
-
-        matrix_t pt = p_.transpose();
-        p_ = (p_ + pt) / 2.0;
-
-        //  if (p_.block(0, 0, 2, 2).determinant() > 0.000001) {
-        //    p_.block(0, 2, 2, 16).setZero();
-        //    p_.block(2, 0, 16, 2).setZero();
-        //    p_.block(0, 0, 2, 2) /= 10.;
-        //  }
+        // Omit inactive feet. Their measurement blocks have independent noise.
+        int m=0;
+        for (int i=0;i<H.rows();++i) {
+            if (H.row(i).isZero(0.)) continue;
+            if (m!=i) {
+                H.row(m)=H.row(i);
+                y[m]=y[i];
+                r(m,m)=r(i,i);
+            }
+            ++m;
+        }
+        p_=pm;
+        if (m) {
+            const auto active=H.topRows(m);
+            matrix_t HP=active*pm;
+            matrix_t S=HP*active.transpose();
+            S.diagonal()+=r.diagonal().head(m);
+            const Eigen::LLT<matrix_t> solver(S);
+            vector_t residual=y.head(m)-active*xHat_;
+            if (solver.info()==Eigen::Success && residual.allFinite()) {
+                solver.matrixL().solveInPlace(HP);
+                solver.matrixL().solveInPlace(residual);
+                xHat_.noalias()+=HP.transpose()*residual;
+                p_.noalias()-=HP.transpose()*HP;
+                p_=(.5*(p_+p_.transpose())).eval();
+            }
+        }
 
         if (sim_mode_)
         {
@@ -367,20 +396,13 @@ namespace ocs2::legged_robot
             }
         }
 
-        // 融合外部定位数据到 KF 状态量
-        if (topicUpdated_)
-        {
-            updateFromTopic();
-            topicUpdated_ = false;
-        }
-
         updateLinear(xHat_.segment<3>(0), xHat_.segment<3>(3));
 
         auto odom = getOdomMsg();
         odom.header.stamp = time;
         odom.header.frame_id = "odom";
         odom.child_frame_id = "base";
-        publishMsgs(odom);
+        if (!shadow_) publishMsgs(odom);
 
         return rbd_state_;
     }
@@ -445,40 +467,12 @@ namespace ocs2::legged_robot
         }
     }
 
-    void KalmanFilterEstimate::updateFromTopic()
-    {
-        // 从 RealtimeBuffer 中读取订阅到的定位数据
-        const auto msg = *localization_buffer_.readFromRT();
-
-        // TODO: 外部定位数据坐标系可能需要做一些转换使其数据到base上，当前使用gazebo真值从world上转换到base上，launch中用了静态变换，暂时不用哪些处理
-
-        // 从 msg 中提取base位置 (world 坐标系)
-        vector3_t newPos(msg.pose.pose.position.x,
-                         msg.pose.pose.position.y,
-                         msg.pose.pose.position.z);
-
-        const Eigen::Map<const Eigen::Matrix<double,6,6,Eigen::RowMajor>>
-            sensorCovariance(msg.pose.covariance.data());
-        if (!fuseExternalPosition(xHat_,p_,newPos,sensorCovariance.topLeftCorner<3,3>())) return;
-
-        for (size_t i = 0; i < numContacts_; ++i)
-        {
-            // The correlated KF update already corrects the contact positions.
-            // Preserve their filtered relative geometry and sphere convention.
-            if (contact_flag_[i])
-            {
-                feet_heights_[i] = xHat_(6 + i * 3 + 2);
-                // std::cout << "Foot " << i << " height: " << feet_heights_[i] << std::endl;
-            }
-        }
-    }
-
     void KalmanFilterEstimate::publishGroundTruth(const rclcpp::Time &time)
     {
 
         nav_msgs::msg::Odometry gt_msg;
         gt_msg.header.stamp = time;
-        gt_msg.header.frame_id = "odom";
+        gt_msg.header.frame_id = "world";
         gt_msg.child_frame_id = "base";
 
         // Position (from Gazebo WorldPose)
@@ -577,6 +571,7 @@ namespace ocs2::legged_robot
     {
         boost::property_tree::ptree pt;
         read_info(task_file, pt);
+        support_.configure(pt);
         const std::string prefix = "kalmanFilter.";
         if (verbose)
         {
@@ -639,6 +634,8 @@ namespace ocs2::legged_robot
 
         for (size_t i = 0; i < 4; ++i)
         {
+            if (!modeSchedule.modeSequence.empty() && modeSchedule.modeAtTime(current_time)==STANCE &&
+                !std::isfinite(contactPhasePerLeg[i].duration)) continue;
             contact_phase[i] = contactPhasePerLeg[i].phase;
             swing_phase[i] = swingPhasePerLeg[i].phase;
         }

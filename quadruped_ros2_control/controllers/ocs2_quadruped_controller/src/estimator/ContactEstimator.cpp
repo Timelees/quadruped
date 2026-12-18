@@ -170,9 +170,10 @@ namespace ocs2::legged_robot
         // 创新协方差
         Eigen::Matrix<scalar_t, NUM_LEGS * 2, NUM_LEGS * 2> S = H_ * P_pre_ * H_.transpose() + R_;
         // 卡尔曼增益 (使用LU分解求解)
-        Vector8 S_inv_ey = S.lu().solve(ey);
+        const auto lu = S.lu();
+        Vector8 S_inv_ey = lu.solve(ey);
         X_est_ = X_pre_ + P_pre_ * H_.transpose() * S_inv_ey;
-        Eigen::Matrix<scalar_t, NUM_LEGS * 2, NUM_LEGS> S_inv_H = S.lu().solve(H_);
+        Eigen::Matrix<scalar_t, NUM_LEGS * 2, NUM_LEGS> S_inv_H = lu.solve(H_);
         P_est_ = (I_ - P_pre_ * H_.transpose() * S_inv_H) * P_pre_;
         // 确保协方差矩阵对称
         P_est_ = (P_est_ + P_est_.transpose()) * 0.5;
@@ -299,11 +300,6 @@ namespace ocs2::legged_robot
         Eigen::Matrix<double, 18, 1> Minv_rd = M_llt.solve(rd_);
 
         // Jc * M^{-1} * Jc^T  (12×12) — 操作空间惯性矩阵的逆
-        Eigen::Matrix<double, 12, 18> Minv_JcT;
-        for (int col = 0; col < 12; ++col)
-        {
-            Minv_JcT.row(col) = M_llt.solve(Jc_stack_.row(col).transpose()).transpose();
-        }
         Eigen::Matrix<double, 12, 12> Lambda_inv = Jc_stack_ * M_llt.solve(Jc_stack_.transpose());
 
         // 正则化防止奇异

@@ -6,12 +6,13 @@
 
 #include <ament_index_cpp/get_package_share_directory.hpp>
 #include <angles/angles.h>
+#include <cmath>
 #include <ocs2_core/misc/LoadData.h>
 #include <ocs2_core/thread_support/SetThreadPriority.h>
 #include <ocs2_quadruped_controller/estimator/FromOdomTopic.h>
 #include <ocs2_quadruped_controller/estimator/GroundTruth.h>
 #include <ocs2_quadruped_controller/estimator/LinearKalmanFilter.h>
-#include <ocs2_quadruped_controller/estimator/ErrorStateKalmanFilter.h>
+#include <ocs2_quadruped_controller/estimator/NonlinearFilterBase.h>
 
 #include <ocs2_centroidal_model/CentroidalModelRbdConversions.h>
 #include <ocs2_core/thread_support/ExecuteAndSleep.h>
@@ -96,20 +97,22 @@ namespace ocs2::legged_robot
             estimator_ = std::move(kalman_estimator);
             RCLCPP_INFO(node_->get_logger(), "Using Kalman Filter Estimator with MPC gait phase");
         }
-        else if (estimator_type == "error_state_kalman")
+        else if (estimator_type == "error_state_kalman" || estimator_type == "enhanced_eskf" ||
+                 estimator_type == "invariant_ekf" || estimator_type == "iterated_ekf" ||
+                 estimator_type == "ukf" || estimator_type == "eskf_mean" || estimator_type == "opeskf")
         {
-            auto error_state_kalman_estimator = std::make_unique<ErrorStateKalmanFilter>(
+            auto nonlinear_estimator = NonlinearFilterBase::create(estimator_type,
                 legged_interface_->getPinocchioInterface(),
                 legged_interface_->getCentroidalModelInfo(),
                 *ee_kinematics_, ctrl_interfaces_,
                 node_);
 
-            error_state_kalman_estimator->loadSettings(task_file_, verbose_);
-            error_state_kalman_estimator->setReferenceManager(legged_interface_->getSwitchedModelReferenceManagerPtr());
-            error_state_kalman_estimator->setMpcMrtInterface(mpc_mrt_interface_.get());
+            nonlinear_estimator->loadSettings(task_file_, verbose_);
+            nonlinear_estimator->setReferenceManager(legged_interface_->getSwitchedModelReferenceManagerPtr());
+            nonlinear_estimator->setMpcMrtInterface(mpc_mrt_interface_.get());
 
-            estimator_ = std::move(error_state_kalman_estimator);
-            RCLCPP_INFO(node_->get_logger(), "Using Error State Kalman Filter Estimator");
+            estimator_ = std::move(nonlinear_estimator);
+            RCLCPP_INFO(node_->get_logger(), "Using %s estimator", estimator_type.c_str());
         }
         else
         { // 使用里程计话题数据
@@ -142,15 +145,26 @@ namespace ocs2::legged_robot
         }
 
         // Compute target trajectory
-        target_manager_->update(observation_);
+        // Perceptive mode already gets its height from the terrain map.
+        const auto* filter = dynamic_cast<const NonlinearFilterBase*>(estimator_.get());
+        target_manager_->update(observation_, !enable_perceptive_ && filter ? filter->supportOffset() : 0.);
         // Update the current state of the system
         mpc_mrt_interface_->setCurrentObservation(observation_);
         // Test-only scheduling: preserve the configured MPC rate in simulation time.
         if (synchronous_simulation_mpc_ && mpc_running_ &&
             observation_.time + 1e-9 >= next_simulation_mpc_time_) {
-            advance_mpc_();
-            next_simulation_mpc_time_ = observation_.time +
-                1.0 / legged_interface_->mpcSettings().mpcDesiredFrequency_;
+            // Maintain the simulation-time phase across late ticks. One solve
+            // per observation at most, never catch up using duplicate samples.
+            const double hz=legged_interface_->mpcSettings().mpcDesiredFrequency_;
+            const double late=observation_.time-next_simulation_mpc_time_;
+            next_simulation_mpc_time_+=(1.+std::floor((late+1e-9)*hz))/hz;
+            try {
+                advance_mpc_();
+            } catch (const std::exception& e) {
+                mpc_failed_=true;
+                mpc_running_=false;
+                RCLCPP_ERROR(node_->get_logger(), "Synchronous MPC failed: %s", e.what());
+            }
         }
     }
 
@@ -175,6 +189,8 @@ namespace ocs2::legged_robot
             }
             RCLCPP_INFO(node_->get_logger(), "Initial policy has been received.");
 
+            if (synchronous_simulation_mpc_)
+                next_simulation_mpc_time_=observation_.time+1./legged_interface_->mpcSettings().mpcDesiredFrequency_;
             mpc_running_ = true;
         }
     }

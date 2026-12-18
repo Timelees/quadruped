@@ -6,6 +6,7 @@
 
 #include "StateEstimateBase.h"
 #include "ContactEstimator.h"
+#include "SupportHeight.h"
 #include <ocs2_mpc/MPC_MRT_Interface.h>
 
 #include <ocs2_centroidal_model/CentroidalModelPinocchioMapping.h>
@@ -13,7 +14,6 @@
 #include <ocs2_legged_robot/gait/LegLogic.h>
 
 #include <tf2_ros/transform_broadcaster.h>
-#include <realtime_tools/realtime_tools/realtime_buffer.hpp>
 
 #include "log_save.h"
 #include <rclcpp/rclcpp.hpp>
@@ -41,6 +41,16 @@ namespace ocs2::legged_robot
         vector_t update(const rclcpp::Time &time, const rclcpp::Duration &period) override;
 
         void computeForwardKinematics();
+
+        void shareContacts(const ContactEstimator& source) { sharedContacts_ = &source; }
+        void useFlatFloor() { support_.enabled = false; }
+        void enableShadow()
+        {
+            shadow_ = true;
+            sim_mode_ = false;
+            is_logger_enabled_ = false;
+        }
+        nav_msgs::msg::Odometry shadowOdometry() { return getOdomMsg(); }
 
         void loadSettings(const std::string &task_file, bool verbose);
 
@@ -78,13 +88,6 @@ namespace ocs2::legged_robot
         vector_t xHat_, ps_, vs_;
 
         
-        // 外部定位话题订阅 (异步接收, 通过 RealtimeBuffer 线程安全传递)
-        void updateFromTopic();                     // 从外部定位话题更新位姿状态
-        rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr localization_sub_;
-        realtime_tools::RealtimeBuffer<nav_msgs::msg::Odometry> localization_buffer_;
-        bool topicUpdated_ = false;                 // 是否有新的定位数据到达
-        
-
         // Ground Truth (从Gazebo获取真实位姿用于对比)
         void updateGroundTruth();                   // 从 odom_state_interface_ 读取真值 (用于日志对比)
         void publishGroundTruth(const rclcpp::Time &time);
@@ -102,6 +105,9 @@ namespace ocs2::legged_robot
         // 日志记录
         std::unique_ptr<quadruped::logs::LogSave> logger_;
         bool is_logger_enabled_ = true;
+        SupportHeight support_;
+        const ContactEstimator* sharedContacts_ = nullptr; // owned by the primary estimator
+        bool shadow_ = false;
         bool sim_mode_ = true;      // true:仿真，false:实机
 
         // 接触估计器
