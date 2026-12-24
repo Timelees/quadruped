@@ -34,9 +34,6 @@
 
 namespace
 {
-constexpr ocs2::scalar_t kTrotCycleDuration = 0.6;
-constexpr int kTrotGaitSampleCount = 12;
-
 // 只读控制线程已激活的策略。参考管理器的下一版相位表可能正在由 MPC 更新。
 const ocs2::ModeSchedule& executionSchedule(const ocs2::MPC_MRT_Interface* mrt)
 {
@@ -47,39 +44,6 @@ const ocs2::ModeSchedule& executionSchedule(const ocs2::MPC_MRT_Interface* mrt)
         catch (const std::runtime_error&) {} // 初始策略已接收，控制线程尚未激活。
     }
     return initial_stance;
-}
-
-bool isPureTrotGait(ocs2::scalar_t current_time, const ocs2::ModeSchedule& mode_schedule)
-{
-    if (mode_schedule.modeSequence.empty())
-    {
-        return false;
-    }
-
-    const size_t current_mode = mode_schedule.modeAtTime(current_time);
-    if (current_mode != ocs2::legged_robot::LF_RH && current_mode != ocs2::legged_robot::RF_LH)
-    {
-        return false;
-    }
-
-    bool has_lf_rh = false;
-    bool has_rf_lh = false;
-    for (int i = 0; i <= kTrotGaitSampleCount; ++i)
-    {
-        const ocs2::scalar_t sample_time =
-            current_time +
-            kTrotCycleDuration * static_cast<ocs2::scalar_t>(i) /
-                static_cast<ocs2::scalar_t>(kTrotGaitSampleCount);
-        const size_t mode = mode_schedule.modeAtTime(sample_time);
-        if (mode != ocs2::legged_robot::LF_RH && mode != ocs2::legged_robot::RF_LH)
-        {
-            return false;
-        }
-        has_lf_rh |= mode == ocs2::legged_robot::LF_RH;
-        has_rf_lh |= mode == ocs2::legged_robot::RF_LH;
-    }
-
-    return has_lf_rh && has_rf_lh;
 }
 }  // namespace
 
@@ -167,17 +131,6 @@ namespace ocs2::legged_robot
           ee_kinematics_(ee_kinematics.clone()),
           ee_frame_ids_{}
     {
-        // 日志保存器初始化
-        logger_ = std::make_unique<quadruped::logs::LogSave>();
-        if (is_logger_enabled_)
-        {
-            logger_->setEnabled(true);
-        }
-        else
-        {
-            logger_->setEnabled(false);
-        }
-
         ee_kinematics_->setPinocchioInterface(pinocchio_interface_);
 
         // 初始化话题发布
@@ -185,8 +138,6 @@ namespace ocs2::legged_robot
 
         // 初始化 Ground Truth 发布器 (用于与状态估计对比)
         ground_truth_pub_ = node_->create_publisher<nav_msgs::msg::Odometry>("Ground_Truth", 10);
-
-        ground_truth_enabled_ = true; // 启用 Ground Truth 对比
 
         // 初始化接触估计器
         if (use_contact_estimator_)
@@ -562,7 +513,7 @@ namespace ocs2::legged_robot
 
         if (sim_mode_)
         {
-            // 从 odom_state_interface_ 读取 Gazebo 真值，用于仿真日志对比。
+            // 从 odom_state_interface_ 读取 Gazebo 真值，用于仿真对比。
             updateGroundTruth();
         }
 
@@ -1196,10 +1147,6 @@ namespace ocs2::legged_robot
         // 获取估计的足端力
         auto foot_forces = contact_estimator_->getFootForces();
 
-        const bool is_trot_gait =
-            isPureTrotGait(controller_time_, modeSchedule);
-        contact_estimator_->setControllerTime(controller_time_);
-        contact_estimator_->setTrotGaitActive(is_trot_gait);
         // 更新接触估计
         contact_estimator_->update(foot_forces, foot_heights, contact_phase, swing_phase);
 
@@ -1297,13 +1244,11 @@ namespace ocs2::legged_robot
             std::cerr << "\n #### ErrorStateKalmanFilter Noise:";
             std::cerr << "\n #### =============================================================================\n";
         }
-        loadData::loadPtreeValue(pt, is_logger_enabled_, prefix + "is_enabled_logger", verbose);
         loadData::loadPtreeValue(pt, sim_mode_, prefix + "sim_mode", verbose);
         if (node_->has_parameter("sim_mode"))
         {
             sim_mode_ = node_->get_parameter("sim_mode").as_bool();
         }
-        ground_truth_enabled_ = sim_mode_;
 
         loadData::loadPtreeValue(pt, swing_inflate_, prefix + "SwingInflate", verbose);
 
@@ -1376,7 +1321,7 @@ namespace ocs2::legged_robot
         else
         {
             use_sta_observer_ = variant_ != 'A';
-            sim_mode_ = ground_truth_enabled_ = is_logger_enabled_ = false;
+            sim_mode_ = false;
         }
         if (unified_) {
             variant_='F';

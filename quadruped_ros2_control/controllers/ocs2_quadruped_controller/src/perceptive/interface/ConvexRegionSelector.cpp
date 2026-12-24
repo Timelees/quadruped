@@ -3,7 +3,6 @@
 //
 
 #include <ocs2_quadruped_controller/perceptive/interface/ConvexRegionSelector.h>
-#include "log_save.h"
 
 #include <ocs2_centroidal_model/AccessHelperFunctions.h>
 #include <ocs2_core/misc/Lookup.h>
@@ -635,8 +634,6 @@ namespace ocs2::legged_robot
           footholdScorer_(std::make_unique<FootholdScorer>(&planarTerrain_)),
           endEffectorKinematicsPtr_(endEffectorKinematics.clone())
     {
-        logger_ = std::make_unique<quadruped::logs::LogSave>();
-        logger_->setEnabled(debugLoggingEnabled_);
     }
     // 指定腿在指定时间的足部投影
     convex_plane_decomposition::PlanarTerrainProjection ConvexRegionSelector::getProjection(

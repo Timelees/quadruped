@@ -1,0 +1,89 @@
+# Shared paper fixture: corridor bar uses single.yaml. Units: metres/seconds.
+frame: odom
+foot_radius: 0.019
+map:
+  length:
+  - 1.05
+  - 0.7
+  center:
+  - 0.36
+  - 0.0
+  resolution: 0.005
+reference:
+  swing_height: 0.085
+  swing_time_scale: 0.25
+  lift_off_velocity: 0.1
+  touch_down_velocity: -0.03
+optimizer:
+  samples: 60
+  control_points: 15
+  clearance: 0.005
+  subdivisions: 4
+obstacles:
+- - 0.12
+  - 0.27
+  - -0.25
+  - 0.25
+  - 0.1
+- - 0.27
+  - 0.42
+  - -0.25
+  - 0.25
+  - 0.2
+- - 0.42
+  - 0.57
+  - -0.25
+  - 0.25
+  - 0.3
+crossing_bands: []
+swings:
+- start:
+  - 0.085
+  - 0.1
+  - 0
+  goal:
+  - 0.225
+  - 0.1
+  - 0
+  duration: 0.4
+- start:
+  - 0.225
+  - 0.1
+  - 0
+  goal:
+  - 0.375
+  - 0.1
+  - 0
+  duration: 0.4
+- start:
+  - 0.375
+  - 0.1
+  - 0
+  goal:
+  - 0.525
+  - 0.1
+  - 0
+  duration: 0.4
+visualization:
+  height_range:
+  - 0
+  - 0.3
+  colors:
+  - - 0
+    - 0
+    - 128
+  - - 0
+    - 0
+    - 255
+  - - 0
+    - 128
+    - 255
+  - - 0
+    - 255
+    - 255
+  - - 128
+    - 255
+    - 128
+  - - 255
+    - 255
+    - 0

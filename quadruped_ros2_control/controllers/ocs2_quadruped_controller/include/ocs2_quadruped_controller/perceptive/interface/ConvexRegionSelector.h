@@ -21,8 +21,6 @@
 #include <ocs2_legged_robot/common/Types.h>
 #include <ocs2_pinocchio_interface/PinocchioEndEffectorKinematics.h>
 
-namespace quadruped::logs { class LogSave; }
-
 namespace ocs2::legged_robot
 {
     class ConvexRegionSelector
@@ -165,10 +163,5 @@ namespace ocs2::legged_robot
         std::shared_ptr<convex_plane_decomposition::PlanarTerrain> planarTerrainPtr_;
         std::unique_ptr<FootholdScorer> footholdScorer_;
         std::unique_ptr<EndEffectorKinematics<scalar_t>> endEffectorKinematicsPtr_;
-
-        std::unique_ptr<quadruped::logs::LogSave> logger_;
-        bool debugLoggingEnabled_ = true;
-        size_t debugLogDecimation_ = 1;
-        size_t debugLogCounter_ = 0;
     };
 } // namespace ocs2::legged_robot

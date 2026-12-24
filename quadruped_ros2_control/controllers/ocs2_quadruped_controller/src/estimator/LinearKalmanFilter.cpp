@@ -17,46 +17,6 @@
 #include <ocs2_robotic_tools/common/RotationDerivativesTransforms.h>
 #include <ocs2_robotic_tools/common/RotationTransforms.h>
 
-namespace
-{
-constexpr ocs2::scalar_t kTrotCycleDuration = 0.6;
-constexpr int kTrotGaitSampleCount = 12;
-
-bool isPureTrotGait(ocs2::scalar_t current_time,
-                      const ocs2::ModeSchedule& mode_schedule)
-{
-    if (mode_schedule.modeSequence.empty())
-    {
-        return false;
-    }
-
-    const size_t current_mode = mode_schedule.modeAtTime(current_time);
-    if (current_mode != ocs2::legged_robot::LF_RH && current_mode != ocs2::legged_robot::RF_LH)
-    {
-        return false;
-    }
-
-    bool has_lf_rh = false;
-    bool has_rf_lh = false;
-    for (int i = 0; i <= kTrotGaitSampleCount; ++i)
-    {
-        const ocs2::scalar_t sample_time =
-            current_time +
-            kTrotCycleDuration * static_cast<ocs2::scalar_t>(i) /
-                static_cast<ocs2::scalar_t>(kTrotGaitSampleCount);
-        const size_t mode = mode_schedule.modeAtTime(sample_time);
-        if (mode != ocs2::legged_robot::LF_RH && mode != ocs2::legged_robot::RF_LH)
-        {
-            return false;
-        }
-        has_lf_rh |= mode == ocs2::legged_robot::LF_RH;
-        has_rf_lh |= mode == ocs2::legged_robot::RF_LH;
-    }
-
-    return has_lf_rh && has_rf_lh;
-}
-}  // namespace
-
 namespace ocs2::legged_robot
 {
     KalmanFilterEstimate::KalmanFilterEstimate(PinocchioInterface pinocchio_interface,
@@ -73,18 +33,6 @@ namespace ocs2::legged_robot
           numState_(6 + dimContacts_),
           numObserve_(2 * dimContacts_ + numContacts_)
     {
-
-        // 日志初始化
-        logger_ = std::make_unique<quadruped::logs::LogSave>();
-        if (is_logger_enabled_)
-        {
-            logger_->setEnabled(true);
-        }
-        else
-        {
-            logger_->setEnabled(false);
-        }
-
         xHat_.setZero(numState_);
         ps_.setZero(dimContacts_);
         vs_.setZero(dimContacts_);
@@ -115,7 +63,6 @@ namespace ocs2::legged_robot
         if (sim_mode_)
         {
             ground_truth_pub_ = node_->create_publisher<nav_msgs::msg::Odometry>("Ground_Truth", 10);
-            ground_truth_enabled_ = true; // 启用 Ground Truth 对比
         }
         // 初始化接触估计器
         if (use_contact_estimator_)
@@ -190,10 +137,6 @@ namespace ocs2::legged_robot
             // 获取估计的足端力
             auto foot_forces = contact_estimator_->getFootForces();
 
-            const bool is_trot_gait =
-                isPureTrotGait(controller_time_, executionModeSchedule());
-            contact_estimator_->setControllerTime(controller_time_);
-            contact_estimator_->setTrotGaitActive(is_trot_gait);
             // 更新接触估计
             contact_estimator_->update(foot_forces, foot_heights, contact_phase, swing_phase);
 
@@ -334,70 +277,6 @@ namespace ocs2::legged_robot
             // 从 odom_state_interface_ 读取 Gazebo 真值，并发布到 "Ground_Truth" 话题
             updateGroundTruth();
             publishGroundTruth(time);
-        }
-
-        // 日志记录
-        static int log_counter = 0;
-        log_counter++;
-        if (is_logger_enabled_ && (log_counter % 10 == 0))
-        {
-            // 状态估计值
-            Eigen::Vector3d state_zyx = quatToZyx(quat_);    // 姿态
-            Eigen::Vector3d state_pos = xHat_.segment<3>(0); // 位置估计值
-            Eigen::Vector3d state_vel = xHat_.segment<3>(3); // 速度估计值
-
-            const double log_time = controller_time_;
-
-            logger_->saveDataToCSV("state_pos.csv", "pos_x, pos_y, pos_z", log_time, state_pos);
-            logger_->saveDataToCSV("state_vel.csv", "vel_x, vel_y, vel_z", log_time, state_vel);
-            logger_->saveDataToCSV("state_zyx.csv", "yaw, pitch, roll", log_time, state_zyx);
-
-            
-            // Ground Truth 对比日志仅在纯 trot 步态下写入，避免站立/切步态阶段污染评估数据
-            const bool is_trot_gait =
-                isPureTrotGait(controller_time_, executionModeSchedule());
-            if (ground_truth_enabled_ && sim_mode_ && is_trot_gait)
-            {
-                const Eigen::Vector3d gt_rot_zyx = quatToZyx(gt_orientation_);
-
-                const Eigen::Vector3d pos_error = state_pos - gt_position_;
-                const Eigen::Vector3d vel_error = state_vel - gt_linear_velocity_;
-                const Eigen::Vector3d rot_error = state_zyx - gt_rot_zyx;
-                const Eigen::Vector3d angvel_error = angular_vel_local_ - gt_angular_velocity_;
-
-
-                logger_->saveDataToCSV("pos_est_true_x.csv", "est_x, gt_x", log_time,
-                                       std::initializer_list<double>{state_pos(0), gt_position_(0)});      
-                logger_->saveDataToCSV("pos_est_true_y.csv", "est_y, gt_y", log_time,
-                                       std::initializer_list<double>{state_pos(1), gt_position_(1)});
-                logger_->saveDataToCSV("pos_est_true_z.csv", "est_z, gt_z", log_time,
-                                       std::initializer_list<double>{state_pos(2), gt_position_(2)});
-                logger_->saveDataToCSV("pos_error.csv", "pos_x, pos_y, pos_z", log_time, pos_error);
-
-                logger_->saveDataToCSV("vel_est_true_x.csv", "est_vx, gt_vx", log_time,
-                                        std::initializer_list<double>{state_vel(0), gt_linear_velocity_(0)});
-                logger_->saveDataToCSV("vel_est_true_y.csv", "est_vy, gt_vy", log_time,
-                                        std::initializer_list<double>{state_vel(1), gt_linear_velocity_(1)});
-                logger_->saveDataToCSV("vel_est_true_z.csv", "est_vz, gt_vz", log_time,
-                                        std::initializer_list<double>{state_vel(2), gt_linear_velocity_(2)});
-                logger_->saveDataToCSV("vel_error.csv", "vel_x, vel_y, vel_z", log_time, vel_error);
-
-                logger_->saveDataToCSV("rot_est_true_yaw.csv", "est_yaw, gt_yaw", log_time,
-                                        std::initializer_list<double>{state_zyx(0), gt_rot_zyx(0)});
-                logger_->saveDataToCSV("rot_est_true_pitch.csv", "est_pitch, gt_pitch", log_time,
-                                        std::initializer_list<double>{state_zyx(1), gt_rot_zyx(1)});
-                logger_->saveDataToCSV("rot_est_true_roll.csv", "est_roll, gt_roll", log_time,
-                                        std::initializer_list<double>{state_zyx(2), gt_rot_zyx(2)});
-                logger_->saveDataToCSV("rot_error.csv", "rot_x, rot_y, rot_z", log_time, rot_error);
-
-                logger_->saveDataToCSV("angvel_est_true_wx.csv", "est_wx, gt_wx", log_time,
-                                        std::initializer_list<double>{angular_vel_local_(0), gt_angular_velocity_(0)});
-                logger_->saveDataToCSV("angvel_est_true_wy.csv", "est_wy, gt_wy", log_time,
-                                        std::initializer_list<double>{angular_vel_local_(1), gt_angular_velocity_(1)});
-                logger_->saveDataToCSV("angvel_est_true_wz.csv", "est_wz, gt_wz", log_time,
-                                        std::initializer_list<double>{angular_vel_local_(2), gt_angular_velocity_(2)});
-                logger_->saveDataToCSV("angvel_error.csv", "angvel_x, angvel_y, angvel_z", log_time, angvel_error);
-            }
         }
 
         updateLinear(xHat_.segment<3>(0), xHat_.segment<3>(3));
@@ -552,13 +431,11 @@ namespace ocs2::legged_robot
         }
 
         loadData::loadPtreeValue(pt, foot_radius_, prefix + "footRadius", verbose);
-        loadData::loadPtreeValue(pt, is_logger_enabled_, prefix + "is_enabled_logger", verbose);
         loadData::loadPtreeValue(pt, sim_mode_, prefix + "sim_mode", verbose);
         if (node_->has_parameter("sim_mode"))
         {
             sim_mode_ = node_->get_parameter("sim_mode").as_bool();
         }
-        ground_truth_enabled_ = sim_mode_;
         loadData::loadPtreeValue(pt, imu_process_noise_position_, prefix + "imuProcessNoisePosition", verbose);
         loadData::loadPtreeValue(pt, imu_process_noise_velocity_, prefix + "imuProcessNoiseVelocity", verbose);
         loadData::loadPtreeValue(pt, footProcessNoisePosition_, prefix + "footProcessNoisePosition", verbose);

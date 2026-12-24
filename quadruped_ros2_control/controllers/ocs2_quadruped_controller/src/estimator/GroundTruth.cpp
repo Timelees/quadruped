@@ -14,18 +14,6 @@ namespace ocs2::legged_robot
             std::move(info), ctrl_component,
             node)
     {
-        // 日志保存器初始化
-        logger_ = std::make_unique<quadruped::logs::LogSave>();
-        if (is_logger_enabled_)
-        {
-            logger_->setEnabled(true);
-        }
-        else
-        {
-            logger_->setEnabled(false);
-        }
-
-
         initPublishers();
     }
 

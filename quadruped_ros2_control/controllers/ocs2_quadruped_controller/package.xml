@@ -35,7 +35,6 @@
   <depend>ocs2_sphere_approximation</depend>
   <depend>elevation_mapping</depend>
   
-  <depend>logs</depend>
 
   <!-- Sophus 李群李代数库（ROS 包名：Sophus） -->
   <depend>Sophus</depend>

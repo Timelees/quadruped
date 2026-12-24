@@ -15,7 +15,6 @@
 
 #include <tf2_ros/transform_broadcaster.h>
 
-#include "log_save.h"
 #include <rclcpp/rclcpp.hpp>
 
 #include <sensor_msgs/msg/point_cloud2.hpp>
@@ -48,7 +47,6 @@ namespace ocs2::legged_robot
         {
             shadow_ = true;
             sim_mode_ = false;
-            is_logger_enabled_ = false;
         }
         nav_msgs::msg::Odometry shadowOdometry() { return getOdomMsg(); }
 
@@ -88,22 +86,16 @@ namespace ocs2::legged_robot
 
         
         // Ground Truth (从Gazebo获取真实位姿用于对比)
-        void updateGroundTruth();                   // 从 odom_state_interface_ 读取真值 (用于日志对比)
+        void updateGroundTruth();                   // 从 odom_state_interface_ 读取真值
         void publishGroundTruth(const rclcpp::Time &time);
         // Ground Truth 发布
         rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr ground_truth_pub_;
-        // Ground Truth 缓存 (用于日志对比)
+        // Ground Truth 缓存
         Eigen::Vector3d gt_position_ = Eigen::Vector3d::Zero();
         Eigen::Vector3d gt_linear_velocity_ = Eigen::Vector3d::Zero();
         Eigen::Quaterniond gt_orientation_ = Eigen::Quaterniond::Identity();
         Eigen::Vector3d gt_angular_velocity_ = Eigen::Vector3d::Zero();
-        bool ground_truth_enabled_ = true; // 是否启用Ground Truth对比
         bool is_initialized_ = false;      // 状态是否已初始化
-        
-
-        // 日志记录
-        std::unique_ptr<quadruped::logs::LogSave> logger_;
-        bool is_logger_enabled_ = true;
         SupportHeight support_;
         const ContactEstimator* sharedContacts_ = nullptr; // owned by the primary estimator
         bool shadow_ = false;

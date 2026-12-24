@@ -33,7 +33,6 @@ set(CONTROLLER_INCLUDE_DEPENDS
 
         elevation_mapping
 
-        logs
 
         Sophus
 )
@@ -108,20 +107,12 @@ add_library(${PROJECT_NAME} SHARED
         src/perceptive/visualize/SphereVisualization.cpp
         src/perceptive/visualize/TerrainCorridorVisualization.cpp
         src/perceptive/synchronize/PlanarTerrainReceiver.cpp
-        # include logs implementation so LogSave symbols are available at link time
-        ../../logs/src/log_save.cpp
-
-
 )
 target_include_directories(${PROJECT_NAME}
         PUBLIC
         ${qpOASES_INCLUDE_DIR}
         "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
         "$<INSTALL_INTERFACE:include/${PROJECT_NAME}>"
-        # Also add logs package include directory (local workspace path) for build only
-        "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../../logs/include>"
-
-        
         PRIVATE
         src)
 ament_target_dependencies(${PROJECT_NAME}

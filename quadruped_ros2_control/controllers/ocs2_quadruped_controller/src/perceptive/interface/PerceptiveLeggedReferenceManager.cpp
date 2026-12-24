@@ -13,7 +13,6 @@
 #include "ocs2_quadruped_controller/perceptive/interface/PerceptiveLeggedReferenceManager.h"
 
 #include "ocs2_quadruped_controller/perceptive/synchronize/PlanarTerrainReceiver.h"
-#include "log_save.h"
 
 #include <rclcpp/rclcpp.hpp>
 

@@ -441,8 +441,6 @@ contactEstimator
     contactProcessNoise        0.48   ; 过程噪声，越大 Kalman 增益越大
     tauMeasureNoise            0.93    ; 力观测噪声
     fheightMeasureNoise        0.841   ; 高度观测噪声
-
-    is_enabled_logger          false    ; 是否记录接触概率相关 CSV 日志
 }
 
 
@@ -464,7 +462,6 @@ odometry
 
 kalmanFilter
 {
-    is_enabled_logger           false        ; 是否开启日志
     sim_mode                    true        ; 仿真/实机模式
 
     ; LinearKalmanFilter parameters
@@ -485,7 +482,6 @@ kalmanFilter
 ； ESKF参数
 ErrorStateKalmanFilter
 {
-    is_enabled_logger                 false        // 是否开启日志
     sim_mode                          true        // 仿真/实机模式
 
     SwingInflate                      100.0        // 摆动相噪声放大倍数

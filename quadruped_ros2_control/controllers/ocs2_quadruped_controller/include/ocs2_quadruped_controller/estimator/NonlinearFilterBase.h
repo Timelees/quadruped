@@ -30,7 +30,6 @@
 #include "STAObserver.h"
 #include "KinematicSTA.h"
 
-#include "log_save.h"
 
 // 前向声明
 namespace ocs2::legged_robot {
@@ -333,15 +332,9 @@ namespace ocs2::legged_robot
         Eigen::Vector3d gt_linear_velocity_ = Eigen::Vector3d::Zero();
         Eigen::Quaterniond gt_orientation_ = Eigen::Quaterniond::Identity();
         Eigen::Vector3d gt_angular_velocity_ = Eigen::Vector3d::Zero();
-        bool ground_truth_enabled_ = true; // 是否启用Ground Truth对比
         bool sim_mode_ = true;             // true:仿真，false:实机
 
         // STA Observer
         STAObserver sta_observer_;
-
-        // 日志保存
-        std::unique_ptr<quadruped::logs::LogSave> logger_;
-        bool is_logger_enabled_ = true;
-
     };
 }
