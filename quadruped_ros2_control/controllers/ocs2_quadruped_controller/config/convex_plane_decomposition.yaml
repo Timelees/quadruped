@@ -10,6 +10,7 @@ convex_plane_decomposition_ros_node:
     frequency: 20.0
 
     preprocessing:
+      max_occlusion_gap: 0.22  # m, bounded planning interpolation only
       resolution: 0.02    # grid map resolution in m
       kernelSize: 3       # Kernel size of the median filter, either 3 or 5
       numberOfRepeats: 1  # Number of times to apply the same filter
@@ -37,7 +38,7 @@ convex_plane_decomposition_ros_node:
       normal_threshold: 20.0  # [deg] Set maximum normal deviation between cluster surface_normal and point normal.
     
     contour_extraction:
-      marginSize: 1    # Size of the kernel creating the boundary offset. In number of (sub) pixels.
+      marginSize: 3    # Size of the kernel creating the boundary offset. In number of (sub) pixels.
     
     postprocessing:
       extracted_planes_height_offset: 0.0   # Added offset in Z direction for the full map to compensate for the location of the foot frame w.r.t. the contact point

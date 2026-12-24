@@ -1,4 +1,7 @@
 import os
+import sys
+import yaml
+from launch.actions import ExecuteProcess
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, OpaqueFunction, GroupAction
@@ -15,12 +18,25 @@ def launch_setup(context, *args, **kwargs):
     use_sim_time = LaunchConfiguration('use_sim_time')
     parameter_file = LaunchConfiguration('parameter_file')
 
+    parameters = [parameter_file, {'use_sim_time': use_sim_time}]
+    simulation = []
+    if context.launch_configurations['d430_sim'] == 'true':
+        profile = os.path.join(get_package_share_directory('elevation_mapping'),
+                               'config', 'sensor_processors', 'realsense_d430.yaml')
+        with open(profile) as stream:
+            sensor = yaml.safe_load(stream)['sensor_processor']['ros__parameters']
+        parameters.append({'depth_camera': {'topic': '/d430/depth/points',
+                                            'sensor_processor': sensor}})
+        simulation.append(ExecuteProcess(
+            cmd=[sys.executable, os.path.join(pkg_legged_controllers, 'launch', 'd430_cloud.py'),
+                 profile, context.launch_configurations.get('seed') or '144'], output='screen'))
+
     # Elevation mapping node
     elevation_mapping = Node(
         package='elevation_mapping',
         executable='elevation_mapping',
         name='elevation_mapping',
-        parameters=[parameter_file, {'use_sim_time': use_sim_time}],
+        parameters=parameters,
         output='screen',
         # arguments=['--ros-args', '--log-level', 'elevation_mapping:=debug']
     )
@@ -60,6 +76,7 @@ def launch_setup(context, *args, **kwargs):
     #---------------------------------------------------------------------------------
     
     return [
+        *simulation,
         elevation_mapping,
         convex_plane_decomposition_launch,
         odom_tf_publisher,
@@ -69,6 +86,8 @@ def launch_setup(context, *args, **kwargs):
 def generate_launch_description():
 
     return LaunchDescription([
+        DeclareLaunchArgument('d430_sim', default_value='false', choices=['true', 'false']),
+        DeclareLaunchArgument('seed', default_value=''),
         DeclareLaunchArgument('controlled_terrain', default_value='false'),
         DeclareLaunchArgument(
             'use_sim_time',

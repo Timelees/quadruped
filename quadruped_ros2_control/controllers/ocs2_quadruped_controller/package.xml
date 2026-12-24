@@ -34,6 +34,11 @@
   <depend>grid_map_sdf</depend>
   <depend>ocs2_sphere_approximation</depend>
   <depend>elevation_mapping</depend>
+  <exec_depend>sensor_msgs_py</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
   
 
   <!-- Sophus 李群李代数库（ROS 包名：Sophus） -->

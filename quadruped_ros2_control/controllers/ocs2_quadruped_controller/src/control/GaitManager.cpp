@@ -33,11 +33,16 @@ namespace ocs2::legged_robot
         }
     }
 
-    void GaitManager::init(const std::string& gait_file)
+    void GaitManager::init(const std::string& gait_file, bool useStairTrot)
     {
         gait_name_list_.clear();
         loadData::loadStdVector(gait_file, "list", gait_name_list_, verbose_);
 
+        if (useStairTrot) {
+            for (auto& name : gait_name_list_) {
+                if (name == "trot") name = "stair_trot";
+            }
+        }
         gait_list_.clear();
         for (const auto& name : gait_name_list_)
         {

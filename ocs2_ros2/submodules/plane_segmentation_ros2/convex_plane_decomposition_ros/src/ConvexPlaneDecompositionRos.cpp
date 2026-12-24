@@ -290,7 +290,43 @@ void ConvexPlaneExtractionROS::callback(
     callbackTimer_.endTimer();
     return;
   }
+  elevationMap.convertToDefaultStartIndex();
   const grid_map::Matrix elevationRaw = elevationMap.get(elevationLayer_);
+  double maxGap = 0.0;
+  node_->get_parameter_or("preprocessing.max_occlusion_gap", maxGap, 0.0);
+  if (maxGap > 0.0) {
+    // Keep raw evidence for collision checks. Only the dense planning surface
+    // may extrapolate a lower tread into a short, bracketed camera shadow.
+    elevationMap.add(elevationLayer_ + "_certified", elevationRaw);
+    auto& dense = elevationMap.get(elevationLayer_);
+    const int limit = static_cast<int>(maxGap / elevationMap.getResolution());
+    // Scan both grid axes, never using a synthetic endpoint. Prefer shorter
+    // spans. Reject isolated returns, multi-step jumps and unbounded holes.
+    Eigen::MatrixXi best = Eigen::MatrixXi::Constant(dense.rows(), dense.cols(), limit + 1);
+    for (int axis = 0; axis < 2; ++axis) {
+      const int n = axis ? dense.cols() : dense.rows();
+      for (int line = 0; line < (axis ? dense.rows() : dense.cols()); ++line) {
+        auto at = [&](int i) { return axis ? elevationRaw(line,i) : elevationRaw(i,line); };
+        for (int i = 2; i < n-2; ++i) {
+          if (std::isfinite(at(i)) || !std::isfinite(at(i-1))) continue;
+          int j = i;
+          while (j < n && !std::isfinite(at(j))) ++j;
+          const int gap = j-i;
+          if (gap > limit || j >= n-1 || !std::isfinite(at(i-2)) || !std::isfinite(at(j+1))) continue;
+          const float a = at(i-1), b = at(j);
+          if (std::abs(a-b) > .16f || std::abs(a-at(i-2)) > .015f ||
+              std::abs(b-at(j+1)) > .015f) continue;
+          for (int k = i; k < j; ++k) {
+            const int row = axis ? line : k, col = axis ? k : line;
+            if (gap < best(row,col)) {
+              dense(row,col) = std::min(a,b);
+              best(row,col) = gap;
+            }
+          }
+        }
+      }
+    }
+  }
 
   // Run pipeline. 运行平面分解流水线，生成PlanarTerrain。
   planeDecompositionPipeline_->update(std::move(elevationMap), elevationLayer_);

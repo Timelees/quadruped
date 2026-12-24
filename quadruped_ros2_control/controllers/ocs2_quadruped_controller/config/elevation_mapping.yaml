@@ -12,15 +12,7 @@ elevation_mapping:
       queue_size: 1
       publish_on_update: true
       sensor_processor:
-        type: perfect # Supported types: perfect, stereo, laser，structured_light
-        # cutoff_min_depth: 0.2
-        # cutoff_max_depth: 3.25
-        # normal_factor_a: 0.000611
-        # normal_factor_b:  0.003587
-        # normal_factor_c: 0.3515
-        # normal_factor_d: 0.0
-        # normal_factor_e: 1.0
-        # lateral_factor: 0.01576
+        type: perfect # Baseline only. Gazebo d430_sim:=true overrides topic and model from realsense_d430.yaml.
 
         # 体素滤波 (会造成一些异常高度值)
         apply_voxelgrid_filter: false  # 是否应用体素滤波器
@@ -28,7 +20,7 @@ elevation_mapping:
 
         # 高度阈值滤波
         ignore_points_above: 2.5     # 高度上限，单位米
-        ignore_points_below: -0.5     # 高度下限，单位米（相对于base高度）
+        ignore_points_below: -1.15   # Keep lower treads in the D430 near field during descent.
 
         # 空间盒子滤波
         ignore_points_inside_min_x: -0.35  
@@ -46,7 +38,7 @@ elevation_mapping:
     #   sensor_processor:
     #     type: laser
     #   ignore_points_above: 0.5
-    #   ignore_points_below: -0.5
+    #   ignore_points_below: -1.15   # Keep lower treads in the D430 near field during descent.
 
     # 地图跟随
     track_point_frame_id: base      # 高程图跟随的点的坐标系

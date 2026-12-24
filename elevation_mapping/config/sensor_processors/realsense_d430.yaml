@@ -1,0 +1,17 @@
+# D430 active stereo, simulated 640x480 @ 30 Hz. Intel D400 datasheet
+# (June 2020), Table 4-5 and Min-Z table: VGA HFOV 74 deg, Min-Z 175 mm.
+# Engineering prior, NOT unit calibration. 50 mm baseline, fx ~425 px,
+# disparity sigma 0.10 px => sigma_z = 0.00471 z^2 m. Lateral sigma
+# ~0.5 pixel. Limit fusion to the useful near field of the local map.
+# structured_light is the mapper's polynomial covariance implementation.
+sensor_processor:
+  ros__parameters:
+    type: structured_light
+    cutoff_min_depth: 0.175
+    cutoff_max_depth: 2.0
+    normal_factor_a: 0.0
+    normal_factor_b: 0.00471
+    normal_factor_c: 0.0
+    normal_factor_d: 0.0
+    normal_factor_e: 1.0
+    lateral_factor: 0.00118

@@ -326,8 +326,8 @@ bool SwingTrajectoryQpOptimizer::solveQp(const Eigen::MatrixXd &hessian, const E
         iterations = config_.qpMaxWorkingSetRecalculations - budget;
         if (status != qpOASES::SUCCESSFUL_RETURN ||
             problem.getPrimalSolution(primal.data()) != qpOASES::SUCCESSFUL_RETURN) {
-            std::cerr << "Swing QP failed: status=" << status << ", generated=" << workingRows.size()
-                      << ", remaining=" << budget << '\n';
+            // std::cerr << "Swing QP failed: status=" << status << ", generated=" << workingRows.size()
+            //           << ", remaining=" << budget << '\n';
             return false;
         }
         // init() takes primal as an initial guess, not an output buffer. Check
@@ -351,19 +351,19 @@ bool SwingTrajectoryQpOptimizer::solveQp(const Eigen::MatrixXd &hessian, const E
         }
         if (worstActive < 0 || worstResidual >= -kConstraintViolationTolerance) {
             // Every free row and every fixed contact row is satisfied.
-            if (config_.verbose) {
-                std::cerr << "Swing QP solved: variables=" << nV << ", active_constraints=" << nUsable
-                          << "/" << nC << ", generated=" << workingRows.size()
-                          << ", iterations=" << config_.qpMaxWorkingSetRecalculations - budget
-                          << ", fixed_rows_out_of_bound=" << infeasibleFixedRows << '\n';
-            }
+            // if (config_.verbose) {
+            //     std::cerr << "Swing QP solved: variables=" << nV << ", active_constraints=" << nUsable
+            //               << "/" << nC << ", generated=" << workingRows.size()
+            //               << ", iterations=" << config_.qpMaxWorkingSetRecalculations - budget
+            //               << ", fixed_rows_out_of_bound=" << infeasibleFixedRows << '\n';
+            // }
             iterations = config_.qpMaxWorkingSetRecalculations - budget;
             return true;
         }
         if (budget <= 0 || std::find(workingRows.begin(), workingRows.end(), worstActive) != workingRows.end()) {
             const int origRow = activeRows[worstActive];
-            std::cerr << "Swing QP constraint generation failed: row=" << origRow
-                      << ", residual=" << worstResidual << ", remaining=" << budget << '\n';
+            // std::cerr << "Swing QP constraint generation failed: row=" << origRow
+            //           << ", residual=" << worstResidual << ", remaining=" << budget << '\n';
             return false;
         }
         workingRows.push_back(worstActive);

@@ -24,7 +24,7 @@ namespace ocs2::legged_robot
         {
         }
 
-        void init(const std::string& gait_file);
+        void init(const std::string& gait_file, bool useStairTrot = false);
 
     private:
         void getTargetGait();

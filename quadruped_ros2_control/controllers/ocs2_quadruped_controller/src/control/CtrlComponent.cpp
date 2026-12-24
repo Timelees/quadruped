@@ -242,7 +242,11 @@ namespace ocs2::legged_robot
         const auto gait_manager_ptr = std::make_shared<GaitManager>(
             ctrl_interfaces_,
             legged_interface_->getSwitchedModelReferenceManagerPtr()->getGaitSchedule());
-        gait_manager_ptr->init(gait_file_);
+        if (!node_->has_parameter("use_stair_trot"))
+            node_->declare_parameter<bool>("use_stair_trot", false);
+        const bool useStairTrot = enable_perceptive_ && node_->get_parameter("sim_mode").as_bool() &&
+                                  node_->get_parameter("use_stair_trot").as_bool();
+        gait_manager_ptr->init(gait_file_, useStairTrot);
         mpc_->getSolverPtr()->addSynchronizedModule(gait_manager_ptr);
         mpc_->getSolverPtr()->setReferenceManager(legged_interface_->getReferenceManagerPtr());
 

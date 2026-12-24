@@ -8,7 +8,7 @@ from launch.conditions import IfCondition
 from launch.event_handlers import OnProcessExit, OnShutdown
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
-from launch_ros.actions import Node
+from launch_ros.actions import Node, RosTimer, SetUseSimTime
 from launch_ros.substitutions import FindPackageShare
 
 
@@ -50,7 +50,7 @@ def launch_setup(context, *args, **kwargs):
     pkg_path = os.path.join(get_package_share_directory(pkg_description))
     xacro_file = os.path.join(pkg_path, 'xacro', 'robot.xacro')
     robot_description = xacro.process_file(xacro_file, mappings={
-        'GAZEBO': 'true'
+        'GAZEBO': 'true', 'D430_SIM': context.launch_configurations['d430_sim']
     }).toxml()
     robot_state_publisher = Node(
         package='robot_state_publisher',
@@ -132,7 +132,9 @@ def launch_setup(context, *args, **kwargs):
             [PathJoinSubstitution([FindPackageShare('ocs2_quadruped_controller'),
                                    'launch',
                                    'elevation_mapping.launch.py'])]),
-        launch_arguments={'controlled_terrain': LaunchConfiguration('controlled_terrain')}.items(),
+        launch_arguments={'controlled_terrain': LaunchConfiguration('controlled_terrain'),
+                          'd430_sim': LaunchConfiguration('d430_sim'),
+                          'seed': LaunchConfiguration('seed')}.items(),
     )
 
     
@@ -182,7 +184,8 @@ def launch_setup(context, *args, **kwargs):
         RegisterEventHandler(
             event_handler=OnProcessExit(
                 target_action=joint_state_publisher,
-                on_exit=[ocs2_controller],
+                # Let the spawned robot settle before initializing the IMU and contact filter.
+                on_exit=[SetUseSimTime(True), RosTimer(period=0.8, actions=[ocs2_controller])],
             )
         ),
 
@@ -216,7 +219,7 @@ def launch_setup(context, *args, **kwargs):
         # ),
         # # ----------------------------------------------------------
 
-        # elevation_launch_mapping_launch,
+        elevation_launch_mapping_launch,
 
         world_to_map_tf_publisher,
         map_to_odom_tf_publisher,
@@ -226,7 +229,7 @@ def launch_setup(context, *args, **kwargs):
 def generate_launch_description():
     world = DeclareLaunchArgument(
         'world',
-        default_value='default',       # default,stair10cm, stair15cm, stair20cm, ramp15deg, ramp25deg, stepping_stones， stepping_stones_terrain
+        default_value='stair10cm',       # default,stair10cm, stair15cm, stair20cm, ramp15deg, ramp25deg, stepping_stones， stepping_stones_terrain
         description='The world to load'
     )
 
@@ -320,8 +323,8 @@ def generate_launch_description():
         executable="parameter_bridge",
         arguments=[
             "/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock",
-            "/odom@nav_msgs/msg/Odometry@gz.msgs.Odometry",
-            "/tf@tf2_msgs/msg/TFMessage@gz.msgs.Pose_V",
+            # The controller owns /odom, /pose and odom -> base. Keep Gazebo
+            # poses off these channels. /Ground_Truth is for evaluation only.
             # "/scan@sensor_msgs/msg/LaserScan@gz.msgs.LaserScan",        # 单线激光雷达数据
             # "/scan/points@sensor_msgs/msg/PointCloud2[gz.msgs.PointCloudPacked",    # 3D点云数据
             "/depth_camera/color/image_raw@sensor_msgs/msg/Image@gz.msgs.Image",
@@ -334,6 +337,7 @@ def generate_launch_description():
 
 
     return LaunchDescription([
+        DeclareLaunchArgument('d430_sim', default_value='true', choices=['true', 'false']),
         DeclareLaunchArgument('controlled_terrain', default_value='false', description='Test-only map forwarding through the scenario probe'),
         DeclareLaunchArgument('seed', default_value='', description='Optional Gazebo random seed for repeatable trials'),
         DeclareLaunchArgument('gui', default_value='true', description='Show Gazebo GUI'),

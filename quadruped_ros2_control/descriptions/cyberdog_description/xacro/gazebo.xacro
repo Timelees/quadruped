@@ -417,6 +417,17 @@
     </sensor>
   </gazebo> -->
   
+  <!-- Preserve the existing physical mount name. Gazebo clouds use +X forward. -->
+  <xacro:arg name="D430_SIM" default="false"/>
+  <xacro:property name="simulate_d430" value="$(arg D430_SIM)"/>
+  <xacro:if value="$(arg D430_SIM)">
+    <link name="d430_depth_optical_frame"/>
+    <joint name="d430_depth_optical_joint" type="fixed">
+      <parent link="D435_camera_link"/>
+      <child link="d430_depth_optical_frame"/>
+      <origin xyz="0 0 0" rpy="${-pi/2} 0 ${-pi/2}"/>
+    </joint>
+  </xacro:if>
   <gazebo reference="D435_camera_link">
       <sensor name="realsense_d435" type="rgbd_camera">
         <always_on>true</always_on>
@@ -425,7 +436,7 @@
         <topic>depth_camera</topic>
         <camera name="d435">
           <camera_info_topic>depth_camera/camera_info</camera_info_topic>
-          <horizontal_fov>1.0472</horizontal_fov>
+          <horizontal_fov>${1.29154365 if simulate_d430 else 1.0472}</horizontal_fov>
           <!-- Use Gazebo intrinsics derived consistently from FOV and image size. -->
           <image>
             <width>640</width>
