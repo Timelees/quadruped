@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iomanip>
+#include <sstream>
 #include <array>
 #include <Eigen/QR>
 #include <ocs2_core/misc/Lookup.h>
@@ -188,6 +189,79 @@ namespace ocs2::legged_robot
 
 
 
+        if (terrainReceiver_ && terrainReceiver_->uphillActive() && handoff.extendNext(initTime, modeSchedule)) {
+            getGaitSchedule()->setModeSchedule(modeSchedule);
+            std::clog << "Stair handoff extended by 40 ms at " << initTime << '\n';
+        }
+
+        // The accepted swing owns its touchdown. Move only the next pair,
+        // with enough lead for the asynchronous solve before its lift-off.
+        auto& step = convexRegionSelectorPtr_->capture;
+        const bool uphill = captureCom && terrainReceiver_ && terrainReceiver_->uphillActive();
+        if (!uphill || initTime >= step.lift) step.lift = -1.;
+        auto& times = modeSchedule.eventTimes;
+        const auto& modes = modeSchedule.modeSequence;
+        const size_t k = std::upper_bound(times.begin(), times.end(), initTime) - times.begin();
+        if (uphill && step.lift < 0. && k+3 < times.size() &&
+            (modes[k] == LF_RH || modes[k] == RF_LH) && modes[k+1] == STANCE &&
+            modes[k]+modes[k+2] == STANCE && modes[k+3] == STANCE && modes[k+4] == modes[k] &&
+            std::abs(times[k+3]-times[k+2]-.12) < 1e-6 &&
+            times[k+1]-initTime >= .18 && times[k+1]-initTime <= .30 &&
+            !convexRegionSelectorPtr_->getMiddleTimes(0).empty()) {
+            const size_t front = modes[k] == LF_RH ? 0 : 1;
+            const size_t hind = 3-front;
+            // Evaluate the pair we can still move, at its future load transfer.
+            const double touchdown = times[k+2];
+            const auto a = convexRegionSelectorPtr_->getProjection(front,touchdown+.01);
+            const auto b = convexRegionSelectorPtr_->getProjection(hind,touchdown+.01);
+            Eigen::Vector2d line = Eigen::Vector2d::Zero();
+            if (a.regionPtr && b.regionPtr) line = (a.positionInWorld-b.positionInWorld).head<2>();
+            const double yaw = centroidal_model::getBasePose(initState,info_)(3);
+            const Eigen::Vector2d forward(std::cos(yaw),std::sin(yaw));
+            const Eigen::Vector2d lateral(-forward.y(),forward.x());
+            if (forward.dot(line) > .1) {
+                const double tau = std::sqrt(comHeight_/9.81);
+                const auto target = targetTrajectories.getDesiredState(times[k+3]);
+                const Eigen::Vector2d vRef = centroidal_model::getNormalizedMomentum(target,info_).head<2>();
+                const Eigen::Vector2d v = centroidal_model::getNormalizedMomentum(initState,info_).head<2>();
+                // Predict commanded travel plus the measured divergent component.
+                const Eigen::Vector2d cp = captureCom(initState).head<2>() +
+                    (times[k+3]-initTime)*vRef + tau*v;
+                const Eigen::Vector2d delta = cp-b.positionInWorld.head<2>();
+                const double u = std::clamp(forward.dot(delta)/forward.dot(line),0.,1.);
+                const double error = lateral.dot(delta-u*line);
+                // Use the ramped command, not instantaneous body speed: slowing
+                // on impact must not suppress a recovery already in progress.
+                const double speed = forward.dot(vRef);
+                const double gain = std::clamp((speed-.105)/.030,0.,1.);
+                const double threshold = .045 + .035*(1.-gain);
+                if (speed > .02 && std::abs(error) > threshold) {
+                    step.lift = times[k+1];
+                    step.touchdown = touchdown;
+                    const double limit = .012*(1.+gain);
+                    step.shift = lateral*std::clamp(.5*error,-limit,limit);
+                    step.anchored.fill(false);
+                    for (const size_t leg : {front,hind}) {
+                        step.targets[leg] = leg==front ? a.positionInWorld : b.positionInWorld;
+                        step.targets[leg].head<2>() += step.shift;
+                        step.anchored[leg] = true;
+                    }
+                    // Give the incoming pair additional overlap only when the
+                    // remaining error exceeds the speed-dependent margin.
+                    const double delay = captureTiming && std::abs(error)-step.shift.norm() > threshold-.010 ? .04 : 0.;
+                    if (delay > 0.) {
+                        for (size_t j=k+3; j<times.size(); ++j) times[j]+=delay;
+                        getGaitSchedule()->setModeSchedule(modeSchedule);
+                    }
+                    std::ostringstream record;
+                    record << "Capture plan now=" << initTime << " error=" << error
+                              << " delay=" << delay << " lift=" << step.lift
+                              << " transfer=" << times[k+3] << " speed=" << speed << " limit=" << limit << '\n';
+                    std::clog << record.str();
+                }
+            }
+        }
+
         // 生成新目标轨迹
         TargetTrajectories newTargetTrajectories;
         int nodeNum = 11;
@@ -197,6 +271,28 @@ namespace ocs2::legged_robot
         const bool followTerrainPitch = std::abs(
             centroidal_model::getBasePose(targetTrajectories.stateTrajectory.back(), info_)(4)) < 1e-6;
         const scalar_t initialPitch = centroidal_model::getBasePose(initState, info_)(4);
+        // At a crest or toe, a fixed 60 cm gradient can straddle a
+        // riser even after all feet have advanced onto the same level.
+        // Only relax pitch when all four mapped foot patches agree.
+        scalar_t levelSupport = 0.;
+        if (followTerrainPitch && terrainReceiver_ && terrainReceiver_->stairTrackingEnabled()) {
+            const auto& terrain = convexRegionSelectorPtr_->getPlanarTerrainPtr()->gridMap;
+            if (terrain.exists("elevation")) {
+                const auto feet = endEffectorKinematicsPtr_->getPosition(initState);
+                scalar_t low = std::numeric_limits<scalar_t>::infinity(), high = -low;
+                size_t valid = 0;
+                for (const auto& foot : feet) {
+                    const grid_map::Position p = foot.head<2>();
+                    if (!terrain.isInside(p)) continue;
+                    const scalar_t h = terrain.atPosition("elevation", p);
+                    if (!std::isfinite(h)) continue;
+                    low = std::min(low,h);
+                    high = std::max(high,h);
+                    ++valid;
+                }
+                if (valid == 4) levelSupport = std::clamp((.06-(high-low))/.04, 0., 1.);
+            }
+        }
         for (size_t i = 0; i < nodeNum; ++i)
         {
             scalar_t time = initTime + static_cast<double>(i) * timeHorizon / (nodeNum - 1);
@@ -243,7 +339,10 @@ namespace ocs2::legged_robot
             if (followTerrainPitch)
             {
                 const scalar_t blend = std::min(scalar_t(1.0), (time - initTime) / scalar_t(0.3));
-                basePose(4) = initialPitch + blend * (terrainPitch - initialPitch);
+                // Fade toward the preview gradient farther into the horizon.
+                const scalar_t near = std::max(0., 1. - (time-initTime)/timeHorizon);
+                const scalar_t pitch = terrainPitch * (1. - .8*levelSupport*near);
+                basePose(4) = initialPitch + blend * (pitch - initialPitch);
             }
 
             // Base Z Position
@@ -270,6 +369,7 @@ namespace ocs2::legged_robot
         const auto collision=swingTrajectoryPtr_->getConfig().terrainQpConfig;
         if (collision.enableShinSweepConstraint && kneeKinematicsPtr_ && snapshot && snapshot->terrain) {
             footholdFilter=[this,initTime,initState,targetTrajectories,snapshot,collision,
+                            captureTime=step.lift>initTime ? step.touchdown : -1.,
                             centers=feet_array_t<vector3_t>{},
                             cached=feet_array_t<std::vector<TerrainPrism>>{}]
                 (size_t leg,double start,double end,const vector3_t& position) mutable {
@@ -292,7 +392,7 @@ namespace ocs2::legged_robot
                         [](const auto& p){return !std::isfinite(p.height);}),prisms.end());
                 }
                 const auto& prisms=cached[leg];
-                if (std::none_of(prisms.begin(),prisms.end(),[&](const auto& p) {
+                if (std::abs(start-captureTime)>1e-6 && std::none_of(prisms.begin(),prisms.end(),[&](const auto& p) {
                     return p.height>position.z()+collision.groundClearance;
                 })) return true;
                 for (double phase:{0.0,.5,1.0}) {

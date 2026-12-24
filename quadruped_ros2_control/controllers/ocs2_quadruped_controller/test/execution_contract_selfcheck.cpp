@@ -1,5 +1,7 @@
 #include <pinocchio/fwd.hpp>
 #include <cmath>
+#include "ocs2_quadruped_controller/wbc/ContactTransfer.h"
+#include "ocs2_quadruped_controller/control/StairHandoff.h"
 #include <iostream>
 #include <stdexcept>
 #include <ocs2_mpc/MRT_BASE.h>
@@ -790,7 +792,133 @@ void heldInputCheck() {
 }
 }
 int main() {
-    try {contactResidualQpCheck();checkCalfTrackingTube();checkObservedObstacleFallback();checkLazyWorkspaceCuts();directCalfQpCheck();planningPlaneExecutionCheck();smoothObjectiveCheck();mrtCheck();actuatorCheck();noninterveningSafetyCheck();swingCommitmentCheck();mapCheck();footholdRegionCheck();activationCheck();remainingCorridorCheck();heldInputCheck();}
+    try {
+        ContactTransfer transfer;
+        ModeSchedule switchPlan({.34,.46,.80},{LF_RH,STANCE,RF_LH,STANCE});
+        ContactTransfer::Adjustments change{};
+        auto step=[&](double time,double old,double incoming,double phase=.25) {
+            change={};
+            return transfer.update(time,time<=.46?STANCE:RF_LH,switchPlan,phase,
+                {old,incoming,80.,1.},{0.,.018,0.,0.},change);
+        };
+        require(step(.405,14,1)==STANCE && step(.410,14,1)==11,"probe during overlap");
+        require(step(.465,9,1)==10 && change[0]==TouchdownAdjustment::Hold &&
+                change[1]==TouchdownAdjustment::Probe,"retain loaded foot on same tick");
+        require(step(.470,9,12)==RF_LH && step(.475,12,0)==RF_LH,"confirmed contact releases hold");
+        for (int i=0;i<3;++i) {
+            transfer={};
+            step(.435,15,1);
+            step(.440,15,1);
+            require(step(i==0?.485:.470,i==1?2.:15.,1.,i==2?.02:.25)==RF_LH,
+                    "timeout, lost support or end of transition");
+        }
+        transfer={};
+        auto pair=[&](double time,double right) {
+            change={};
+            return transfer.update(time,time<=.46?STANCE:RF_LH,switchPlan,.25,
+                {15.,1.,80.,right},{0.,.018,0.,0.},change);
+        };
+        pair(.430,22.);
+        pair(.435,22.);
+        require(pair(.465,22.)==11 && pair(.470,2.)==10 && pair(.475,22.)==10,
+                "hold both loaded feet, never reacquire a swinging foot");
+        // Trial 184, 17.690--17.700 s. The old front foot unloads
+        // before the last 65 ms of overlap.
+        transfer={};
+        auto replay=[&](double time,double old,double incoming,double partner,double gap) {
+            change={};
+            return transfer.update(time,STANCE,switchPlan,.25,
+                {old,incoming,partner,1.},{0.,gap,0.,0.},change);
+        };
+        require(replay(.355,20.,1.,129.,.005)==STANCE &&
+                replay(.360,22.,3.,129.,.007)==STANCE &&
+                replay(.365,18.,2.,118.,.010)==11,"detect early loss while old foot is loaded");
+        require(replay(.370,15.,11.,105.,.012)==STANCE,"release after early recovery");
+        transfer={};
+        auto missed=[&](double time,double load) {
+            change={};
+            return transfer.update(time,time<=.46?STANCE:RF_LH,switchPlan,.25,
+                {20.,22.,load,45.},{0.,0.,-.035,0.},change);
+        };
+        require(missed(.400,1.)==STANCE && missed(.405,1.)==13 &&
+                missed(.465,1.)==13 && change[2]==TouchdownAdjustment::Probe &&
+                missed(.470,15.)==RF_LH,"brake unloaded foot below reference");
+        StairHandoff gate;
+        ModeSchedule plan({.34,.46,.80,.92,1.26},{LF_RH,STANCE,RF_LH,STANCE,LF_RH,STANCE});
+        auto feed = [&](double support, double gap){
+            gate.reset();
+            for(int i=0;i<4;++i) gate.observe(.425+.005*i,plan,{support,1.,30.,0.},{0.,gap,0.,0.});
+        };
+        feed(0.,.01);
+        require(!gate.extendNext(.48,plan),"no old support");
+        feed(30.,.002);
+        require(!gate.extendNext(.48,plan),"normal unloading");
+        feed(30.,.01);
+        require(!gate.extendNext(.8,plan),"late handoff");
+        feed(30.,.01);
+        require(gate.extendNext(.48,plan) && !gate.extendNext(.49,plan),"one handoff per request");
+        require(plan.eventTimes[2]==.80 && std::abs(plan.eventTimes[3]-.96)<1e-9 &&
+                std::abs(plan.eventTimes[4]-1.30)<1e-9,"unchanged swing duration");
+        using A = TouchdownAdjustment;
+        TouchdownState foot;
+        require(foot.update(.24,false,false,0.,30.,15.)==A::None, "mid-swing collision");
+        require(foot.update(.25,false,true,.09,30.,15.)==A::None, "riser collision");
+        require(foot.update(.26,false,true,.01,30.,15.)==A::None, "single sample");
+        require(foot.update(.265,false,true,.01,30.,15.)==A::Early, "confirmed early contact");
+        require(foot.update(.268,false,true,.01,0.,15.)==A::Early, "do not chase a rebound");
+        require(foot.update(.27,true,false,.02,20.,15.)==A::None, "return to support");
+        foot.update(.60,false,true,.003,0.,15.);
+        require(foot.update(.61,true,false,.003,0.,15.)==A::None, "normal unloaded transition");
+        foot.update(.92,false,true,.02,0.,15.);
+        require(foot.update(.93,true,false,.02,0.,15.)==A::None, "missing touchdown");
+        foot.update(.935,true,false,.02,20.,15.);
+        require(foot.update(.945,true,false,.02,0.,15.)==A::None, "probe completed");
+        foot.update(1.33,false,true,.02,0.,15.);
+        require(foot.update(1.34,true,false,.02,0.,15.)==A::None &&
+                foot.update(1.365,true,false,.02,0.,15.)==A::Late &&
+                foot.update(1.40,true,false,.02,0.,15.)==A::None, "bounded probe");
+
+        foot.update(1.80,false,true,.095,180.,15.);
+        require(foot.update(1.805,false,true,.095,115.,15.)==A::Early, "high step impact");
+        SupportLoad loads;
+        const SupportLoad::Contacts all{true,true,true,true};
+        const SupportLoad::Forces normal{20.,20.,20.,20.};
+        const SupportLoad::Footprint xy{{{.2,.1},{.2,-.1},{-.2,.1},{-.2,-.1}}};
+        loads.update({true,false,false,true},normal,.005);
+        loads.update(all,normal,.005);
+        const auto first = loads.target(all, normal,xy);
+        require(first[1] > 0. && first[1] < 15. && first[0] > 25., "gradual loading");
+        for (int i=0;i<12;++i) loads.update(all,normal,.005);
+        require(loads.target(all,normal,xy)==normal,"settled load");
+        for (int i=0;i<8;++i) loads.update(all,{0.,20.,20.,20.},.005);
+        const auto lost = loads.target(all,normal,xy);
+        require(lost[0]<20. && lost[1]>20. && lost[2]>20. && lost[3]<20.,"redistribute missing support");
+        const SupportLoad::Footprint skew{{{.27,.11},{.14,-.12},{-.18,.12},{-.21,-.08}}};
+        const auto balanced = loads.target(all,normal,skew);
+        Eigen::Vector3d residual = Eigen::Vector3d::Zero();
+        for (size_t i=0;i<4;++i)
+            residual += (balanced[i]-normal[i])*Eigen::Vector3d(1.,skew[i][0],skew[i][1]);
+        require(residual.norm()<1e-9 && balanced[0]<normal[0], "normal force and moment conservation");
+        for (int i=0;i<8;++i) loads.update(all,{0.,0.,0.,20.},.005);
+        require(loads.target(all,normal,xy)==normal,"no extra load on lone support");
+        for (int i=0;i<8;++i) loads.update(all,{},.005);
+        require(loads.target(all,normal,xy)==normal,"unobservable support fallback");
+        StairSpeed speed;
+        auto flat = [](double,double) { return 0.; };
+        require(speed.forward(.3)==0., "uninitialized terrain");
+        speed.observe(0.,true,flat);
+        require(speed.forward(.3)==.3, "flat ground command");
+        speed.observe(.1,true,[](double x,double) { return x>.6 ? .1 : 0.; });
+        require(speed.forward(.3)==speed.uphill && speed.forward(.1)==.1, "rise or low speed");
+        speed.observe(.2,true,flat);
+        require(speed.forward(.3)==speed.uphill, "release too soon");
+        speed.observe(.6,true,flat);
+        require(speed.forward(.3)==.3, "limit failed to release");
+        speed.observe(.7,true,[](double x,double) { return x>-.3 ? -.1 : 0.; });
+        require(speed.forward(.3)==speed.downhill, "drop behind base");
+        speed.observe(.8,false,flat);
+        require(speed.forward(.3)==0. && speed.forward(-.1)==-.1 && speed.forward(0.)==0., "stale map");
+        contactResidualQpCheck();checkCalfTrackingTube();checkObservedObstacleFallback();checkLazyWorkspaceCuts();directCalfQpCheck();planningPlaneExecutionCheck();smoothObjectiveCheck();mrtCheck();actuatorCheck();noninterveningSafetyCheck();swingCommitmentCheck();mapCheck();footholdRegionCheck();activationCheck();remainingCorridorCheck();heldInputCheck();}
     catch(const std::exception& error) {std::cerr<<error.what()<<'\n';return 1;}
     std::cout<<"MRT atomic admission / observed terrain / physical derivatives self-check passed\n";
 }

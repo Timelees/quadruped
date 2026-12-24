@@ -27,7 +27,7 @@ namespace ocs2::legged_robot
     TargetManager::TargetManager(CtrlInterfaces& ctrl_component,
                                  rclcpp_lifecycle::LifecycleNode::SharedPtr node,
                                  const std::shared_ptr<ReferenceManagerInterface>& referenceManagerPtr,
-                                 const std::string& task_file,
+                                 scalar_t timeHorizon,
                                  const std::string& reference_file)
         : ctrl_component_(ctrl_component),
           referenceManagerPtr_(referenceManagerPtr),
@@ -38,7 +38,7 @@ namespace ocs2::legged_robot
         loadData::loadCppDataType(reference_file, "comHeight", nominal_height_);
         command_height_ = nominal_height_;
         loadData::loadEigenMatrix(reference_file, "defaultJointState", default_joint_state_);
-        loadData::loadCppDataType(task_file, "mpc.timeHorizon", time_to_target_);
+        time_to_target_ = timeHorizon;
         loadData::loadCppDataType(reference_file, "targetRotationVelocity", target_rotation_velocity_);
         loadData::loadCppDataType(reference_file, "targetDisplacementVelocity", target_displacement_velocity_);
         loadData::loadCppDataType(reference_file, "targetLateralVelocity", target_lateral_velocity_);
@@ -114,6 +114,9 @@ namespace ocs2::legged_robot
                 buffer_.reset();
             }
         }
+
+        // Limit both joystick and cmd_vel before integrating the reference ramp.
+        if (stairSpeed_) cmdGoal[0] = stairSpeed_->forward(cmdGoal[0]);
 
         if (!use_ramped_reference_) {
             // ===================================================================
@@ -249,6 +252,24 @@ namespace ocs2::legged_robot
         }
         had_translation_command_ = translating;
 
+        // Keep the latched path, but do not place the next support pair
+        // under a distant path when the base has been pushed sideways.
+        Eigen::Vector2d previewOrigin = translation_origin_;
+        if (stairSpeed_ && translating && !turning && cmdGoal[0] > 0.) {
+            constexpr double maxReturn = .025;  // m per rolling preview
+            const Eigen::Vector2d error = translation_origin_ - currentPose.head<2>();
+            previewOrigin = currentPose.head<2>() +
+                error * (maxReturn / std::max(maxReturn, error.norm()));
+
+            // During slow nose-up travel, short steps can leave the base
+            // behind the supporting diagonal. Bias only the preview, never
+            // integrate the offset into the path or the stopping position.
+            const double slope = std::clamp((-currentPose(4) - .08) / .12, 0., 1.);
+            const double slow = std::clamp((.135 - cmdGoal[0]) / .03, 0., 1.);
+            const double lead = slope * slow * std::min(.018, .18 * cmdGoal[0]);
+            previewOrigin += lead * Eigen::Vector2d(std::cos(zyx(0)), std::sin(zyx(0)));
+        }
+
         // Include every velocity breakpoint: interpolated pose and momentum
         // references describe the same bounded braking motion over the horizon.
         scalar_array_t times{0.0, std::min(kPitchResponseTime, time_to_target_ * 0.5), time_to_target_};
@@ -274,7 +295,7 @@ namespace ocs2::legged_robot
                 const auto sample = sampleCommandRamp(filtered_command_[axis], requested[axis], linear_acceleration_, t);
                 state(axis) = sample.velocity;
                 if (axis < 2) {
-                    state(6 + axis) = translating ? translation_origin_[axis] + sample.displacement : position_hold_value_[axis];
+                    state(6 + axis) = translating ? previewOrigin[axis] + sample.displacement : position_hold_value_[axis];
                 }
             }
             state(9) = turning ? currentPose(3) +

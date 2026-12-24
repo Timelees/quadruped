@@ -90,11 +90,11 @@ namespace ocs2::legged_robot
             });
     }
 
-    void PlanarTerrainReceiver::preSolverRun(scalar_t /*initTime*/, scalar_t /*finalTime*/,
-                                             const vector_t& /*currentState*/,
+    void PlanarTerrainReceiver::preSolverRun(scalar_t initTime, scalar_t /*finalTime*/,
+                                             const vector_t& currentState,
                                              const ReferenceManagerInterface& /*referenceManager*/)
     {
-        std::lock_guard lock(mutex_);
+        std::unique_lock lock(mutex_);
         if (updated_)
         {
             updated_ = false;
@@ -102,6 +102,21 @@ namespace ocs2::legged_robot
             // same objects, and expensive construction stays in the callback.
             std::swap(*planarTerrainPtr_, pendingTerrain_);
             sdfPtr_->swap(*pendingSdf_);
+        }
+        lock.unlock();
+        if (stairSpeed_) {
+            const auto& map = planarTerrainPtr_->gridMap;
+            const double age = node_->now().seconds() - map.getTimestamp()*1e-9;
+            const bool fresh = map.getTimestamp() && (futureTimestampTolerance_ == 0. || age >= -futureTimestampTolerance_) &&
+                               (maxMapAge_ == 0. || age <= maxMapAge_) && map.exists("elevation");
+            const double yaw = currentState(9);
+            const grid_map::Position forward(std::cos(yaw), std::sin(yaw));
+            const grid_map::Position left(-forward.y(),forward.x());
+            stairSpeed_->observe(initTime, fresh, [&](double x, double y) -> double {
+                const grid_map::Position p = currentState.segment<2>(6) + x*forward + y*left;
+                return map.isInside(p) ? map.atPosition("elevation", p) :
+                       std::numeric_limits<double>::quiet_NaN();
+            });
         }
     }
 

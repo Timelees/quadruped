@@ -93,7 +93,7 @@ namespace ocs2::legged_robot
 
         scalar_t computeLocalCost(const ConvexRegionSelector::FootholdScoreBreakdown& breakdown)
         {
-            return breakdown.nominalTrackingCost + breakdown.projectedTrackingCost +
+            return breakdown.captureCost + breakdown.nominalTrackingCost + breakdown.projectedTrackingCost +
                    breakdown.previewVelocityCost + breakdown.reachConsistencyCost +
                    breakdown.boundaryMarginCost + breakdown.continuityCost +
                    breakdown.edgePenaltyCost + breakdown.lockDeviationCost;
@@ -922,6 +922,14 @@ namespace ocs2::legged_robot
                                     }
                                 }
                             }
+                            const bool biased = capture.lift > initTime && capture.anchored[leg] &&
+                                std::abs(standStartTime-capture.touchdown)<1e-6 && footholdFilter;
+                            if (biased) {
+                                const auto point = positionInPlaneFrameFromPositionInWorld(
+                                    capture.targets[leg],safeProjection.regionPtr->transformPlaneToWorld);
+                                if (convex_plane_decomposition::isInside(point,safetyPolygon))
+                                    jointEvent.candidatesInTerrain.push_back(point);
+                            }
                             jointEvent.candidateScores.reserve(jointEvent.candidatesInTerrain.size());
                             scalar_t bestScore = std::numeric_limits<scalar_t>::infinity();
                             scalar_t closestLockDistance=std::numeric_limits<scalar_t>::infinity();
@@ -932,6 +940,10 @@ namespace ocs2::legged_robot
                                     jointEvent.candidatesInTerrain[candidateIndex], safeProjection.positionInTerrainFrame,
                                     desiredState, initState, desiredFootPosition, nominalFoothold, swingDuration,
                                     desiredYawRate);
+                                if (biased) {
+                                    score.captureCost = 20.*(score.candidateInWorld-capture.targets[leg]).head<2>().squaredNorm();
+                                    score.totalCost += score.captureCost;
+                                }
                                 jointEvent.candidateScores.push_back(score);
                                 // Feasibility is an input to JOINT selection,
                                 // never an independent replacement afterwards.
@@ -1058,6 +1070,12 @@ namespace ocs2::legged_robot
 
                 if (i == 0 || phaseEventIndices[leg][i - 1] != eventIndex)
                 {
+                    if (capture.lift>initTime && capture.anchored[leg] &&
+                        std::abs(jointEvent.standStartTime-capture.touchdown)<1e-6 && jointEvent.hasValidRegion) {
+                        const Eigen::Vector2d moved = (selectedFoothold-capture.targets[leg]).head<2>() + capture.shift;
+                        std::clog << "Capture selected leg=" << leg << " shift=" << moved.dot(capture.shift.normalized())
+                                  << " lift=" << capture.lift << '\n';
+                    }
                     middleTimes_[leg].push_back(jointEvent.standMiddleTime);
                     currentSelectedFootholdsByTime[leg].push_back({jointEvent.standMiddleTime, selectedFoothold});
                     // logFootholdSelection(leg, jointEvent.standMiddleTime, jointEvent.nominalFoothold,

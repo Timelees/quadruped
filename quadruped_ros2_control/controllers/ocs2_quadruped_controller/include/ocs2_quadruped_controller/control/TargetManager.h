@@ -6,6 +6,7 @@
 #define TARGETMANAGER_H
 
 
+#include "ocs2_quadruped_controller/control/StairSpeed.h"
 #include <algorithm>
 #include <memory>
 #include <controller_common/CtrlInterfaces.h>
@@ -20,10 +21,11 @@ namespace ocs2::legged_robot
     class TargetManager
     {
     public:
+        void setStairSpeed(std::shared_ptr<StairSpeed> speed) { stairSpeed_ = std::move(speed); }
         TargetManager(CtrlInterfaces& ctrl_component,
                       rclcpp_lifecycle::LifecycleNode::SharedPtr node,
                       const std::shared_ptr<ReferenceManagerInterface>& referenceManagerPtr,
-                      const std::string& task_file,
+                      scalar_t timeHorizon,
                       const std::string& reference_file);
 
         ~TargetManager() = default;
@@ -36,6 +38,7 @@ namespace ocs2::legged_robot
         void setUseRampedReference(bool enable) { use_ramped_reference_ = enable; }
 
     private:
+        std::shared_ptr<StairSpeed> stairSpeed_;
         TargetTrajectories targetPoseToTargetTrajectories(const vector_t& targetPose,
                                                           const SystemObservation& observation,
                                                           const scalar_t& targetReachingTime);

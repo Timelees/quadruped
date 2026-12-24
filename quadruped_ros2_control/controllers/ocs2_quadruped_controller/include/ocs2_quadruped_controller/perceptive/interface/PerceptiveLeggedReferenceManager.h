@@ -5,6 +5,7 @@
 #pragma once
 
 #include <memory>
+#include "ocs2_quadruped_controller/control/StairHandoff.h"
 #include <ocs2_oc/synchronized_module/SolverSynchronizedModule.h>
 
 #include "ocs2_quadruped_controller/perceptive/interface/ConvexRegionSelector.h"
@@ -18,6 +19,9 @@ namespace ocs2::legged_robot
     class PerceptiveLeggedReferenceManager : public SwitchedModelReferenceManager
     {
     public:
+        StairHandoff handoff;
+        std::function<vector3_t(const vector_t&)> captureCom;
+        bool captureTiming = false;
         struct FootPlacementRelaxationConfig
         {
             FootPlacementRelaxationConfig(scalar_t maxRelaxationValue = 0.04,

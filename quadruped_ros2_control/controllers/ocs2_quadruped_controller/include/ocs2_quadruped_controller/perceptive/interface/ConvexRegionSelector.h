@@ -27,10 +27,17 @@ namespace ocs2::legged_robot
     {
     public:
         ~ConvexRegionSelector();
+        struct CaptureStep {
+            double lift = -1., touchdown = -1.;
+            Eigen::Vector2d shift = Eigen::Vector2d::Zero();
+            feet_array_t<vector3_t> targets;
+            std::array<bool,4> anchored{};
+        } capture;
         struct FootholdScoreBreakdown
         {
             vector3_t candidateInWorld = vector3_t::Zero();
             scalar_t totalCost = 0.0;
+            scalar_t captureCost = 0.0;
             scalar_t nominalTrackingCost = 0.0;
             scalar_t projectedTrackingCost = 0.0;
             scalar_t previewVelocityCost = 0.0;

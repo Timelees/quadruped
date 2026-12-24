@@ -489,10 +489,16 @@ def main():
             names += [f'desired_momentum_{axis}' for axis in ['vx','vy','vz','wx','wy','wz']]
             names += [f'desired_base_{axis}' for axis in ['x','y','z','yaw','pitch','roll']]
             names += [f'{kind}_com_{axis}' for kind in ['measured','desired'] for axis in 'xyz']
-        if wbc and len(wbc[0]) == 256:
+        if wbc and len(wbc[0]) in (256, 261, 269, 273):
             names += [f'{leg}_spline_{kind}_{axis}' for leg in ['LF','RF','LH','RH']
                       for kind in ['p','v'] for axis in 'xyz']
             names += [f'{leg}_planning_slack' for leg in ['LF','RF','LH','RH']]
+            if len(wbc[0]) >= 261:
+                names += ['execution_mode'] + [f'{leg}_touchdown' for leg in ['LF','RF','LH','RH']]
+            if len(wbc[0]) >= 269:
+                names += [f'{leg}_{field}' for field in ['confidence', 'target_fz'] for leg in ['LF','RF','LH','RH']]
+            if len(wbc[0]) == 273:
+                names += [f'{leg}_mpc_fz' for leg in ['LF','RF','LH','RH']]
         elif wbc and len(wbc[0]) >= 252:
             names += [f'{kind}_joint_{i}' for kind in ['desired','measured'] for i in range(12)]
         if wbc and len(wbc[0]) >= 276:

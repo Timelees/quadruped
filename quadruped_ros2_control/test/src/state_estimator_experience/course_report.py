@@ -15,6 +15,13 @@ def report(folder):
                   tilt35_s=float(g[t[0],1]) if t.size else None,
                   reached_platform=bool(np.any((g[:,2]>4.55)&(g[:,4]>.9)&(tilt<20))),
                   finished=bool(g[-1,2]>8.5 and .22<g[-1,4]<.35 and not t.size))
+    # First crossings before loss of stability. Exclude incomplete sections.
+    stable = g[:t[0]] if t.size else g
+    for section,lo,hi in [('flat',.35,1.25),('ascent',2.25,4.35),('descent',6.35,8.15)]:
+        start = np.flatnonzero(stable[:,2] >= lo)
+        end = np.flatnonzero(stable[:,2] >= hi)
+        elapsed = stable[end[0],1]-stable[start[0],1] if start.size and end.size else 0.
+        result[section+'_mps'] = round(float((hi-lo)/elapsed),4) if elapsed>0 else None
     if (folder/'wbc.npy').exists():
         w = np.load(folder/'wbc.npy')
         clouds = np.load(folder/'returns.npy')
@@ -32,6 +39,22 @@ def report(folder):
         # Diagnostic threshold only. It never changes contact estimation.
         samples = np.searchsorted(g[:,0],w[:,78]*1e9).clip(0,len(g)-1)
         x = g[samples,2]
+        # Last swing frame before scheduled hind-leg support. Compare
+        # the landing target to actual foot height at planned lift-off.
+        shortfalls = []
+        for leg in (2,3):
+            swing = (w[:,1].astype(int) & (8 >> leg)) == 0
+            actual = w[:,30+12*leg:33+12*leg]
+            planned = w[:,228+6*leg:231+6*leg]
+            idx = np.flatnonzero(swing[:-1] & ~swing[1:])
+            idx = idx[(samples[idx]<len(stable)) & (x[idx]>2.) & (x[idx]<4.7)]
+            lift = np.flatnonzero(swing & ~np.r_[False,swing[:-1]])
+            start = lift[np.searchsorted(lift,idx,side='right')-1]
+            rise = planned[idx,2]-actual[start,2]
+            idx = idx[(rise>.045) & (rise<.16)]
+            shortfalls.extend((planned[idx,0]-actual[idx,0])*1000)
+        result['hind_rises'] = len(shortfalls)
+        result['hind_max_shortfall_mm'] = round(float(max(0.,max(shortfalls))),1) if shortfalls else None
         for section,lo,hi in [('up',2.0,4.4),('down',6.1,8.3)]:
             window = (x>lo)&(x<hi)
             if window.any():

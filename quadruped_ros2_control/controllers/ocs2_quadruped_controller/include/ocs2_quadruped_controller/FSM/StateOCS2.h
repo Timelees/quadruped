@@ -6,6 +6,7 @@
 #define STATEOCS2_H
 
 #include <SafetyChecker.h>
+#include <ocs2_quadruped_controller/wbc/ContactTransfer.h>
 #include <ocs2_quadruped_controller/interface/constraint/SwingTrajectoryPlanner.h>
 #include <ocs2_centroidal_model/CentroidalModelRbdConversions.h>
 #include <ocs2_core/misc/Benchmark.h>
@@ -55,6 +56,14 @@ namespace ocs2::legged_robot
         rclcpp::Publisher<std_msgs::msg::Float64MultiArray>::SharedPtr diagnostics_pub_;
         scalar_t last_diagnostics_time_ = 0.0;
 
+        std::array<TouchdownState,4> touchdown_{};
+        bool current_transfer_ = false;
+        ContactTransfer transfer_;
+        size_t transferMode(ContactTransfer& state, const ModeSchedule& plan, size_t mode,
+                            ContactTransfer::Adjustments& adjustment) const;
+        double touchdown_force_ = 0.;
+        class StairHandoff* handoff_ = nullptr;
+        bool support_feedback_ = false;
         double default_kp_ = 0;
         double default_kd_ = 6;
 

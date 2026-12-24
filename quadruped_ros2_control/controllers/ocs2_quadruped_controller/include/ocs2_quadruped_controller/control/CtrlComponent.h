@@ -63,7 +63,9 @@ namespace ocs2::legged_robot
         std::string gait_file_;     // 步态时序参数
        
 
+        bool stairTrackingEnabled() const { return stairTracking_; }
     private:
+        bool stairTracking_ = false;
         void setupLeggedInterface();
         void setupMpc();
         void setupMrt();
@@ -83,8 +85,9 @@ namespace ocs2::legged_robot
         std::vector<std::string> feet_names_;
         std::string robot_pkg_;
 
-        // Opt-in test scheduler; normal hardware/Gazebo keeps the MPC thread.
+        // Synchronous solving is only for simulation.
         bool synchronous_simulation_mpc_ = false;
+        double simulation_mpc_hz_ = 0.;
         double next_simulation_mpc_time_ = 0.0;
         std::function<void()> advance_mpc_;
 

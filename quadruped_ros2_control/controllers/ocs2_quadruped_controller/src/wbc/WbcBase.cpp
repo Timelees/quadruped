@@ -33,9 +33,11 @@ namespace ocs2::legged_robot
 
     vector_t WbcBase::update(const vector_t& stateDesired, const vector_t& inputDesired,
                              const vector_t& rbdStateMeasured, size_t mode,
-                             scalar_t /*period*/)
+                             scalar_t period)
     {
         contact_flag_ = modeNumber2StanceLeg(mode);
+        if (contact_feedback_enabled_)
+            support_load_.update(contact_flag_, contact_force_feedback_, std::max(0., period));
         num_contacts_ = 0;
         for (const bool flag : contact_flag_)
         {
@@ -345,7 +347,25 @@ namespace ocs2::legged_robot
                     baselineAccel.head<2>() -= blend * landing_gain_ * slip.head<2>();
                 }
                 SwingReference reference;
-                const bool haveReference = swing_reference_callback_ && swing_reference_callback_(i,reference);
+                // guardrail: probe only during the short overlap. Persistent
+                // loss of support needs a coordinated MPC/gait recovery.
+                const auto adjustment = touchdown_adjustment_[i];
+                if (adjustment == TouchdownAdjustment::Early) {
+                    // A contact impulse does not make a reliable support.
+                    // Damp residual motion without pushing toward a buried target.
+                    baselineAccel = -swing_kd_ * velMeasured[i];
+                } else if (adjustment == TouchdownAdjustment::Probe) {
+                    // Close a 1 cm gap during overlap. Brake vertical motion as
+                    // the reference is reached, without following horizontal drift.
+                    baselineAccel = -20. * velMeasured[i];
+                    const double gap = posMeasured[i].z() - posDesired[i].z();
+                    const double vz = -std::clamp(20. * gap, .08, .20);
+                    baselineAccel.z() = std::clamp(80. * (vz - velMeasured[i].z()), -25., 16.);
+                } else if (adjustment == TouchdownAdjustment::Late) {
+                    baselineAccel = 20. * (-.08 * vector3_t::UnitZ() - velMeasured[i]);
+                }
+                const bool haveReference = adjustment == TouchdownAdjustment::None &&
+                    swing_reference_callback_ && swing_reference_callback_(i,reference);
                 if (haveReference) {
                     reference_foot_acceleration_.col(i)=reference.acceleration;
                     // Differentiate the MPC's existing hard Z equation:
@@ -354,6 +374,21 @@ namespace ocs2::legged_robot
                     if (reference.verticalErrorGain>0.0 && !reference.onlineUpdate)
                         baselineAccel.z() += reference.acceleration.z() - reference.verticalErrorGain *
                             (velDesired[i].z()-reference.velocity.z());
+                    // On a step the relaxed MPC foot target can land short of
+                    // the edge. Track the committed XY spline with a bounded
+                    // correction before both nominal WBC and safety projection.
+                    if (reference.trackStep && !reference.onlineUpdate) {
+                        const vector3_t spline = reference.acceleration +
+                            swing_kp_ * (reference.position - posMeasured[i]) +
+                            swing_kd_ * (reference.velocity - velMeasured[i]);
+                        const auto correction = (spline - baselineAccel).head<2>().eval();
+                        // A rear foot clearing a riser can lag by > 0.5 m/s.
+                        // Allow recovery over ~20 ms, still subject to the
+                        // same WBC torque limits and safety constraints.
+                        const double maxCorrection = i >= 2 ? 26.0 : 12.0; // m/s^2
+                        baselineAccel.head<2>() += correction *
+                            (maxCorrection / std::max(maxCorrection, correction.norm()));
+                    }
                     // Diagnostics must describe the target actually used below.
                     // Ordinary swing tracks MPC, whereas an admitted online
                     // replacement tracks the spline. Keep its acceleration in
@@ -398,7 +433,7 @@ namespace ocs2::legged_robot
         return {a, b, matrix_t(), vector_t()};
     }
 
-    Task WbcBase::formulateContactForceTask(const vector_t& inputDesired) const
+    Task WbcBase::formulateContactForceTask(const vector_t& inputDesired)
     {
         matrix_t a(3 * info_.numThreeDofContacts, num_decision_vars_);
         vector_t b(a.rows());
@@ -409,6 +444,24 @@ namespace ocs2::legged_robot
             a.block(3 * i, info_.generalizedCoordinatesNum + 3 * i, 3, 3) = matrix_t::Identity(3, 3);
         }
         b = inputDesired.head(a.rows());
+        if (contact_feedback_enabled_) {
+            SupportLoad::Forces planned;
+            SupportLoad::Footprint xy;
+            for (size_t leg = 0; leg < planned.size(); ++leg) {
+                planned[leg] = b[3*leg+2];
+                xy[leg] = {foot_tracking_(0,leg), foot_tracking_(1,leg)};
+            }
+            support_target_ = support_load_.target(contact_flag_, planned, xy);
+            for (size_t leg = 0; leg < planned.size(); ++leg) {
+                const Eigen::Index row = 3*leg+2;
+                if (!contact_flag_[leg]) continue;
+                // Raise the normal-force tracking weight only when a load
+                // correction is requested. Keep it a soft objective.
+                const double scale = 1. + 5. * std::min(1., std::abs(support_target_[leg]-planned[leg]) / 10.);
+                a.row(row) *= scale;
+                b[row] = scale * support_target_[leg];
+            }
+        }
 
         return {a, b, matrix_t(), vector_t()};
     }

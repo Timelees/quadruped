@@ -5,6 +5,8 @@
 #define WBCBASE_H
 
 #include "Task.h"
+#include "TouchdownAdjustment.h"
+#include "SupportLoad.h"
 #include <array>
 #include <ocs2_core/reference/ModeSchedule.h>
 #include <functional>
@@ -42,10 +44,20 @@ namespace ocs2::legged_robot
             vector3_t position, velocity, acceleration;
             bool onlineUpdate = false;
             double verticalErrorGain = 0.0;
+            bool trackStep = false;
         };
         using SwingReferenceCallback = std::function<bool(size_t, SwingReference&)>;
         void setSwingReferenceCallback(SwingReferenceCallback callback) { swing_reference_callback_ = std::move(callback); }
         void setTouchdownSchedule(const ModeSchedule& schedule, scalar_t now);
+        void setContactFeedback(const SupportLoad::Forces& force) {
+            contact_force_feedback_ = force;
+            contact_feedback_enabled_ = true;
+        }
+        const auto& supportConfidence() const { return support_load_.confidence(); }
+        const auto& supportTarget() const { return support_target_; }
+        void setTouchdownAdjustment(const std::array<TouchdownAdjustment,4>& adjustment) {
+            touchdown_adjustment_ = adjustment;
+        }
         scalar_t landingBlend(size_t leg) const { return landing_blend_[leg]; }
         // Set only for executed WBC, never admission previews. Export is opt-in.
         void setExperimentTime(double time) { experiment_time_ = time; }
@@ -70,8 +82,11 @@ namespace ocs2::legged_robot
             base_task_initialized_ = other.base_task_initialized_;
             motor_current_ = other.motor_current_; motor_applied_ = other.motor_applied_;
             joint_kp_ = other.joint_kp_; joint_kd_ = other.joint_kd_;
+            support_load_ = other.support_load_;
+            contact_force_feedback_ = other.contact_force_feedback_;
+            contact_feedback_enabled_ = other.contact_feedback_enabled_;
         }
-        void resetControlHistory() { base_task_initialized_ = false; }
+        void resetControlHistory() { base_task_initialized_ = false; support_load_ = {}; }
         const auto& safetyResults() const { return safety_results_; }
         const auto& safetyResiduals() const { return safety_residuals_; }
         const auto& commandedFootAcceleration() const { return commanded_foot_acceleration_; }
@@ -98,7 +113,7 @@ namespace ocs2::legged_robot
 
         Task formulateSwingLegTask(const Eigen::Matrix<scalar_t,3,4>* feasibleAcceleration = nullptr);       // 摆动腿任务（足端位置和速度跟踪）
 
-        Task formulateContactForceTask(const vector_t& inputDesired) const;     // 接触力跟踪任务
+        Task formulateContactForceTask(const vector_t& inputDesired);     // 接触力跟踪任务
 
         // Task formulateFootPlacementCbfTask();   // 足端位置安全约束任务（CBF）
 
@@ -113,6 +128,10 @@ namespace ocs2::legged_robot
         matrix_t j_;
         vector_t foot_acceleration_bias_;
         contact_flag_t contact_flag_{};
+        std::array<TouchdownAdjustment,4> touchdown_adjustment_{};
+        SupportLoad support_load_;
+        SupportLoad::Forces contact_force_feedback_{}, support_target_{};
+        bool contact_feedback_enabled_ = false;
         size_t num_contacts_{};
         Eigen::Matrix<scalar_t, 12, 4> foot_tracking_ = Eigen::Matrix<scalar_t, 12, 4>::Zero();
         SwingSafetyCallback swing_safety_callback_;

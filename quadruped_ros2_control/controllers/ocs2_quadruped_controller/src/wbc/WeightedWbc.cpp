@@ -88,6 +88,8 @@ namespace ocs2::legged_robot
             const auto qDesired = mapping_.getPinocchioJointPosition(stateDesired);
             jointPd = joint_kp_ * (qDesired.tail(info_.actuatedDofNum) - q_measured_.tail(info_.actuatedDofNum)) +
                 joint_kd_ * (centroidal_model::getJointVelocities(inputDesired, info_) - v_measured_.tail(info_.actuatedDofNum));
+            for (size_t leg = 0; leg < touchdown_adjustment_.size(); ++leg)
+                if (touchdown_adjustment_[leg] != TouchdownAdjustment::None) jointPd.segment<3>(3*leg).setZero();
             if (motor_current_.size() == info_.actuatedDofNum && motor_applied_.size() == info_.actuatedDofNum &&
                 motor_current_.allFinite() && motor_applied_.allFinite()) {
                 gazebo::Actuator_ motor;

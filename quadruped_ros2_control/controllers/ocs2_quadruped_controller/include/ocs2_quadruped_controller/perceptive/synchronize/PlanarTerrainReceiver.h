@@ -5,6 +5,7 @@
 #ifndef PLANARTERRAINRECEIVER_H
 #define PLANARTERRAINRECEIVER_H
 
+#include "ocs2_quadruped_controller/control/StairSpeed.h"
 #include "ocs2_quadruped_controller/interface/constraint/TerrainSafetyCorridor.h"
 
 #include <atomic>
@@ -23,6 +24,9 @@ namespace ocs2::legged_robot
     class PlanarTerrainReceiver : public SolverSynchronizedModule
     {
     public:
+        bool uphillActive() const { return stairSpeed_ && stairSpeed_->uphillActive(); }
+        bool stairTrackingEnabled() const { return static_cast<bool>(stairSpeed_); }
+        void setStairSpeed(std::shared_ptr<StairSpeed> speed) { stairSpeed_ = std::move(speed); }
         PlanarTerrainReceiver(const rclcpp_lifecycle::LifecycleNode::SharedPtr& node,
                               const std::shared_ptr<convex_plane_decomposition::PlanarTerrain>& planarTerrainPtr,
                               const std::shared_ptr<grid_map::SignedDistanceField>& signedDistanceFieldPtr,
@@ -48,6 +52,7 @@ namespace ocs2::legged_robot
                                              const std::string& layer, double holdSeconds);
 
     private:
+        std::shared_ptr<StairSpeed> stairSpeed_;
         bool sanitizeElevationLayer(convex_plane_decomposition::PlanarTerrain& planarTerrain) const;
         bool acceptTimestamp(grid_map::Time timestamp) const;
         bool acceptMapCenter(const convex_plane_decomposition::PlanarTerrain& planarTerrain,

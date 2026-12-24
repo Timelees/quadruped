@@ -119,7 +119,13 @@ namespace ocs2::legged_robot
                 const auto& observation = owner_.ctrl_component_->observation_;
                 const auto state = LinearInterpolation::interpolate(now, policy.timeTrajectory_, policy.stateTrajectory_);
                 const auto input = policy.controllerPtr_->computeInput(now, observation.state);
-                const size_t mode = policy.modeSchedule_.modeAtTime(now);
+                size_t mode = policy.modeSchedule_.modeAtTime(now);
+                if (owner_.current_transfer_) {
+                    auto trial=owner_.transfer_;
+                    ContactTransfer::Adjustments adjustment{};
+                    mode=owner_.transferMode(trial,policy.modeSchedule_,mode,adjustment);
+                    preview.setTouchdownAdjustment(adjustment);
+                }
                 preview.update(state, input, owner_.ctrl_component_->measured_rbd_state_, mode, period_);
                 bool feasible = preview.solutionValid() && preview.actuatorModelValid();
                 for (size_t leg=0; leg<4; ++leg) if (changed[leg]) {
@@ -245,11 +251,28 @@ namespace ocs2::legged_robot
         ctrl_component_->mpc_mrt_interface_->setPolicyTransportDelay(
             taskSettings.get<double>("swing_trajectory_config.mrtTransportDelay", 0.0),
             taskSettings.get<double>("swing_trajectory_config.mrtTransportStartTime", 0.0));
+        if (ctrl_component_->stairTrackingEnabled()) {
+            if (!node_->has_parameter("stair_touchdown_force"))
+                node_->declare_parameter<double>("stair_touchdown_force", 0.);
+            touchdown_force_ = node_->get_parameter("stair_touchdown_force").as_double();
+            if (!node_->has_parameter("stair_support_feedback"))
+                node_->declare_parameter<bool>("stair_support_feedback", false);
+            if (!node_->has_parameter("stair_current_transfer"))
+                node_->declare_parameter<bool>("stair_current_transfer", false);
+            current_transfer_ = node_->get_parameter("stair_current_transfer").as_bool();
+            support_feedback_ = node_->get_parameter("stair_support_feedback").as_bool();
+        }
         diagnostics_pub_ = node_->create_publisher<std_msgs::msg::Float64MultiArray>("/wbc_diagnostics", 5);
 
         auto manager = std::dynamic_pointer_cast<PerceptiveLeggedReferenceManager>(
             ctrl_component_->legged_interface_->getReferenceManagerPtr());
         if (manager) {
+            if (ctrl_component_->stairTrackingEnabled()) {
+                if (!node_->has_parameter("stair_adaptive_handoff"))
+                    node_->declare_parameter<bool>("stair_adaptive_handoff", false);
+                if (node_->get_parameter("stair_adaptive_handoff").as_bool())
+                    handoff_ = &manager->handoff;
+            }
             swing_planner_ = manager->getSwingTrajectoryPlanner();
             const auto& config = swing_planner_->getConfig();
             if (config.directReplacementTestOnly && config.safetyFilterConfig.enabled)
@@ -279,7 +302,7 @@ namespace ocs2::legged_robot
         const double now = ctrl_component_->observation_.time;
         const auto& config=swing_planner_->getConfig();
         const double verticalGain=config.trackingVerticalHardConstraint ? config.trackingVerticalErrorGain : 0.0;
-        const auto swingReference = [snapshot,now,verticalGain](size_t leg,WbcBase::SwingReference& result) {
+        const auto swingReference = [snapshot,now,verticalGain,stairs=ctrl_component_->stairTrackingEnabled()](size_t leg,WbcBase::SwingReference& result) {
             if (!snapshot) return false;
             for (const auto& swing:(*snapshot)[leg]) {
                 if (now<swing.start || now>=swing.end || now<swing.reference.getKnots()[0]) continue;
@@ -291,6 +314,9 @@ namespace ocs2::legged_robot
                 result.velocity=swing.reference.getVelocity(now);
                 result.acceleration=swing.reference.getAcceleration(now);
                 result.onlineUpdate=online;
+                result.trackStep = stairs && !online &&
+                    std::abs(swing.reference.getPosition(swing.end).z() -
+                    swing.reference.getPosition(swing.reference.getKnots()[0]).z()) > .045;
                 result.verticalErrorGain=verticalGain;
                 return true;
             }
@@ -340,12 +366,33 @@ namespace ocs2::legged_robot
         }, strict);
     }
 
+    size_t StateOCS2::transferMode(ContactTransfer& state, const ModeSchedule& plan, size_t mode,
+                                   ContactTransfer::Adjustments& adjustment) const
+    {
+        const auto& observation=ctrl_component_->observation_;
+        if (!swing_planner_ || ctrl_interfaces_.foot_force_state_interface_.size()!=4 ||
+            observation.state(10)>-.08 || !wbc_->solutionValid()) {
+            state={};
+            return mode;
+        }
+        ContactTransfer::Feet force{},gap{};
+        for (size_t leg=0;leg<4;++leg) {
+            force[leg]=ctrl_interfaces_.foot_force_state_interface_[leg].get().get_value();
+            gap[leg]=wbc_->footTracking()(2,leg)-wbc_->footTracking()(8,leg);
+        }
+        return state.update(observation.time,mode,plan,
+            swing_planner_->getConfig().terrainQpConfig.corridorConfig.contactPhase,force,gap,adjustment);
+    }
+
     void StateOCS2::enter()
     {
         last_logged_activation_.fill(-1.0);
         last_certificate_state_.fill(-1);
         previous_execution_time_ = -1.0;
         previous_safety_active_.fill(false);
+        touchdown_ = {};
+        transfer_ = {};
+        if (handoff_) handoff_->reset();
         wbc_->resetControlHistory();
         last_diagnostics_time_ = 0.0;
         ctrl_component_->init();
@@ -363,6 +410,13 @@ namespace ocs2::legged_robot
         for (Eigen::Index i=0; i<motorCurrent.size(); ++i) motorCurrent[i]=ctrl_interfaces_.motor_current_state_interface_[i].get().get_value();
         for (Eigen::Index i=0; i<appliedTorque.size(); ++i) appliedTorque[i]=ctrl_interfaces_.applied_torque_state_interface_[i].get().get_value();
         wbc_->setActuatorState(motorCurrent, appliedTorque, default_kp_, default_kd_);
+
+        if (support_feedback_ && ctrl_interfaces_.foot_force_state_interface_.size() == 4) {
+            SupportLoad::Forces measuredForce{};
+            for (size_t leg = 0; leg < 4; ++leg)
+                measuredForce[leg] = ctrl_interfaces_.foot_force_state_interface_[leg].get().get_value();
+            wbc_->setContactFeedback(measuredForce);
+        }
 
         // Revalidate the old reference on the newest immutable synchronized map.
         // Policy, references and observer state change only after a successful gate.
@@ -393,10 +447,50 @@ namespace ocs2::legged_robot
         if (!swing_planner_)
             wbc_->setTouchdownSchedule(ctrl_component_->mpc_mrt_interface_->getPolicy().modeSchedule_,
                                        ctrl_component_->observation_.time);
+        const auto stanceNow = modeNumber2StanceLeg(planned_mode);
+        std::array<TouchdownAdjustment,4> touchdown{};
+        auto executionMode = planned_mode;
+        if (current_transfer_) {
+            executionMode=transferMode(transfer_,ctrl_component_->mpc_mrt_interface_->getPolicy().modeSchedule_,
+                                       planned_mode,touchdown);
+        } else if (touchdown_force_ > 0. && swing_policy_observer_ && ctrl_interfaces_.foot_force_state_interface_.size() == 4) {
+            const double now = ctrl_component_->observation_.time;
+            const auto swings = swing_policy_observer_->active();
+            auto contacts = stanceNow;
+            for (size_t leg = 0; leg < 4; ++leg) {
+                // Use the preceding execution sample, including at the first
+                // stance tick when the swing is no longer in the snapshot.
+                const auto foot = wbc_->footTracking().col(leg);
+                double gap = foot[2] - foot[8];
+                bool landingStep = false;
+                if (swings && !stanceNow[leg]) for (const auto& swing : (*swings)[leg]) {
+                    if (now < swing.start || now >= swing.end) continue;
+                    const auto& ref = swing.reference;
+                    const double z = ref.getPosition(swing.end).z();
+                    const double transition = swing_planner_->getConfig().terrainQpConfig.corridorConfig.contactPhase;
+                    const double remaining = (swing.end-now)/(swing.end-swing.start);
+                    const bool descendingImpact = remaining < .35 && foot[5] > -.2 &&
+                        ref.getVelocity(now).z() < -.3;
+                    landingStep = (remaining < transition || descendingImpact) &&
+                        std::abs(z-ref.getPosition(ref.getKnots()[0]).z()) > .045;
+                    gap = foot[2] - (z + swing_planner_->getConfig().footRadius);
+                    break;
+                }
+                const double force = ctrl_interfaces_.foot_force_state_interface_[leg].get().get_value();
+                touchdown[leg] = touchdown_[leg].update(now, stanceNow[leg], landingStep, gap, force, touchdown_force_);
+                if (touchdown[leg] == TouchdownAdjustment::Early) contacts[leg] = true;
+                if (touchdown[leg] == TouchdownAdjustment::Late) {
+                    if (planned_mode == STANCE) contacts[leg] = false;
+                    else touchdown[leg] = TouchdownAdjustment::None;
+                }
+            }
+            executionMode = stanceLeg2ModeNumber(contacts);
+        }
+        wbc_->setTouchdownAdjustment(touchdown);
         wbc_->setExperimentTime(ctrl_component_->observation_.time);
         wbc_timer_.startTimer();
         vector_t x = wbc_->update(optimized_state_, optimized_input_, ctrl_component_->measured_rbd_state_,
-                                  planned_mode,
+                                  executionMode,
                                   period.seconds());
         wbc_timer_.endTimer();
         std::array<double,4> certificate{}, residualLower, planningSlack;
@@ -404,9 +498,17 @@ namespace ocs2::legged_robot
         planningSlack.fill(std::numeric_limits<double>::quiet_NaN());
         Eigen::Matrix<scalar_t,6,4> plannedFoot;
         plannedFoot.setConstant(std::numeric_limits<double>::quiet_NaN());
+        if (handoff_ && ctrl_interfaces_.foot_force_state_interface_.size() == 4 && wbc_->solutionValid()) {
+            StairHandoff::Sample force{}, gap{};
+            for (size_t leg=0; leg<4; ++leg) {
+                force[leg] = ctrl_interfaces_.foot_force_state_interface_[leg].get().get_value();
+                gap[leg] = wbc_->footTracking()(2,leg) - wbc_->footTracking()(8,leg);
+            }
+            handoff_->observe(ctrl_component_->observation_.time,
+                              ctrl_component_->mpc_mrt_interface_->getPolicy().modeSchedule_, force, gap);
+        }
         const bool publishDiagnostics = diagnostics_pub_->get_subscription_count() > 0 &&
             ctrl_component_->observation_.time - last_diagnostics_time_ >= 0.004;
-        const auto stanceNow = modeNumber2StanceLeg(planned_mode);
         const double executionTime = ctrl_component_->observation_.time;
         const double executionDt = executionTime - previous_execution_time_;
         for (size_t leg=0; leg<4; ++leg) {
@@ -538,6 +640,11 @@ namespace ocs2::legged_robot
         // toward the WBC mid-step prediction so it does not drive the foot
         // forward while the swing task brakes it.
         for (size_t leg = 0; leg < 4; ++leg) {
+            if (touchdown[leg] != TouchdownAdjustment::None) {
+                pos_des.segment<3>(3*leg) = ctrl_component_->measured_rbd_state_.segment<3>(6+3*leg);
+                vel_des.segment<3>(3*leg) = ctrl_component_->measured_rbd_state_.tail(12).segment<3>(3*leg);
+                continue;
+            }
             const double blend = wbc_->landingBlend(leg);
             if (stanceNow[leg] || blend == 0.) continue;
             const auto predicted = ctrl_component_->measured_rbd_state_.tail(12).segment<3>(3*leg)
@@ -591,6 +698,17 @@ namespace ocs2::legged_robot
             msg.data.insert(msg.data.end(), com.data(), com.data()+com.size());
             msg.data.insert(msg.data.end(), plannedFoot.data(), plannedFoot.data()+plannedFoot.size());
             msg.data.insert(msg.data.end(), planningSlack.begin(), planningSlack.end());
+            if (current_transfer_ || touchdown_force_ > 0. || support_feedback_) {
+                msg.data.push_back(static_cast<double>(executionMode));
+                for (const auto state : touchdown) msg.data.push_back(static_cast<double>(state));
+            }
+            if (support_feedback_) {
+                const auto& confidence = wbc_->supportConfidence();
+                const auto& target = wbc_->supportTarget();
+                msg.data.insert(msg.data.end(), confidence.begin(), confidence.end());
+                msg.data.insert(msg.data.end(), target.begin(), target.end());
+                for (size_t leg = 0; leg < 4; ++leg) msg.data.push_back(optimized_input_[3*leg+2]);
+            }
             diagnostics_pub_->publish(msg);
         }
 

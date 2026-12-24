@@ -119,6 +119,17 @@ ocs2_quadruped_controller:
     # 是否启动感知 true: 感知运动  false: 盲走
     enable_perceptive: true
     use_stair_trot: true  # Only replace trot in perceptive simulation.
+    stair_simulation_mpc_hz: 0.0  # Simulation time. Set 0.0 for asynchronous MPC.
+    stair_async_horizon: 0.70  # seconds, shared by SQP and the command preview
+    stair_capture_step: false    # Experimental uphill lateral capture correction
+    stair_capture_timing: false  # Extend transfer only with capture step enabled
+    stair_up_speed: 0.14    # m/s, forward ceiling only near steps
+    stair_down_speed: 0.14
+    stair_touchdown_force: 0.0  # Experimental, set 15.0 N to enable in simulation
+    stair_support_feedback: false  # Experimental soft WBC load transfer
+    stair_adaptive_handoff: false  # Uphill only, extend the following transfer after weak contact
+    stair_current_transfer: false  # Same-cycle WBC contact correction, overrides stair_touchdown_force
+    stair_momentum_x_extra: 0.0  # Experimental world-X momentum penalty, tested with 60.0
     planar_terrain_max_age: 1.0
     planar_terrain_future_tolerance: 0.2
     planar_terrain_center_jump_threshold: 0.6

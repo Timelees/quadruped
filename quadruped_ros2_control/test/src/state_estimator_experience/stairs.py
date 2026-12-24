@@ -135,13 +135,19 @@ def collect(folder, seed, speed, duration):
             np.save(folder/'returns.npy',np.asarray(returns))
             np.save(folder/'profiles.npy', np.asarray(profiles))
             np.savetxt(folder/'maps.csv',maps,fmt='%d',delimiter=',',header='stamp_ns,regions,smooth_planar')
-        if proc.poll() is None:
-            os.killpg(proc.pid, signal.SIGINT)
+        # ROS launch may exit while a Gazebo grandchild still runs.
+        # Only signal the isolated session created for this trial.
+        for sig, grace in ((signal.SIGINT,12), (signal.SIGTERM,3), (signal.SIGKILL,1)):
             try:
-                proc.wait(timeout=12)
-            except subprocess.TimeoutExpired:
-                os.killpg(proc.pid, signal.SIGTERM)
-                proc.wait(timeout=8)
+                os.killpg(proc.pid, sig)
+                until = time.monotonic()+grace
+                while time.monotonic() < until:
+                    proc.poll()
+                    os.killpg(proc.pid, 0)
+                    time.sleep(.1)
+            except ProcessLookupError:
+                break
+        proc.wait(timeout=2)
         node.destroy_node()
         rclpy.shutdown()
 
