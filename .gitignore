@@ -1,0 +1,35 @@
+# 本地实验数据与绘图结果，不纳入版本管理。
+/quadruped_ros2_control/test/src/fixed_touchdown_experience/data/
+/quadruped_ros2_control/test/src/fixed_touchdown_experience/figure/
+/quadruped_ros2_control/test/src/minvo_test/data/
+/quadruped_ros2_control/test/src/minvo_test/result/
+/quadruped_ros2_control/test/src/terrainSafetyCorridor_test/data/
+/quadruped_ros2_control/test/src/terrainSafetyCorridor_test/figures/
+/quadruped_ros2_control/test/src/state_estimator_experience/data/
+/quadruped_ros2_control/test/src/state_estimator_experience/figure/
+
+# 实验数据与临时测试目录（不纳入版本管理）
+**/*_experience/data/
+**/*_experience/figure/
+fixed_touchdown_experience/
+minvo_test/
+terrain_safety_corridor_test/
+
+# 兜底：实验目录下所有数据/图文件不跟踪（代码 .cpp/.py/.h/.md/.yaml 不受影响）
+**/*_experience/**/*.csv
+**/*_experience/**/*.npy
+**/*_experience/**/*.jsonl
+**/*_experience/**/*.png
+**/*_experience/**/*.svg
+**/*_experience/**/*.log
+**/minvo_test/**/*.csv
+**/minvo_test/**/*.npy
+**/minvo_test/**/*.png
+**/terrainSafetyCorridor_test/**/*.csv
+**/terrainSafetyCorridor_test/**/*.npy
+**/terrainSafetyCorridor_test/**/*.png
+
+# 日志数据与绘图结果，不纳入版本管理（保留 logs/include、package.xml 等代码）
+**/logs/data/
+**/logs/plot_fig/
+**/logs/evaluation/
