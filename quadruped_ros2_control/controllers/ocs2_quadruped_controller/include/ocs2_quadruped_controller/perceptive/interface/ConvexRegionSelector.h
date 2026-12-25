@@ -30,6 +30,8 @@ namespace ocs2::legged_robot
         struct CaptureStep {
             double lift = -1., touchdown = -1.;
             Eigen::Vector2d shift = Eigen::Vector2d::Zero();
+            Eigen::Vector2d predictedCapture = Eigen::Vector2d::Zero();
+            double adjustmentBudget = 0.;
             feet_array_t<vector3_t> targets;
             std::array<bool,4> anchored{};
         } capture;

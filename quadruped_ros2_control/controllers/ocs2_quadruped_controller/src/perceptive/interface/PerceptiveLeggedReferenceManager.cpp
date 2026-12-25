@@ -10,6 +10,7 @@
 #include <array>
 #include <Eigen/QR>
 #include <ocs2_core/misc/Lookup.h>
+#include <ocs2_quadruped_controller/control/StairPhase.h>
 #include <ocs2_centroidal_model/AccessHelperFunctions.h>
 #include "ocs2_quadruped_controller/perceptive/interface/PerceptiveLeggedReferenceManager.h"
 
@@ -202,7 +203,16 @@ namespace ocs2::legged_robot
         auto& times = modeSchedule.eventTimes;
         const auto& modes = modeSchedule.modeSequence;
         const size_t k = std::upper_bound(times.begin(), times.end(), initTime) - times.begin();
-        if (uphill && step.lift < 0. && k+3 < times.size() &&
+        const auto snapshot=swingTrajectoryPtr_->certificationTerrain();
+        const auto collision=swingTrajectoryPtr_->getConfig().terrainQpConfig;
+        const auto risk = balance ? balance->read() : StairBalance::Risk{};
+        // Reserve one observed policy age plus 30 ms for jitter and admission.
+        // A stale event must never modify another swing or a committed landing.
+        const bool actionable = balance && collision.enableShinSweepConstraint && kneeKinematicsPtr_ &&
+            snapshot && snapshot->terrain && k+1 < times.size() && risk.mode == modes[k] &&
+            std::abs(risk.touchdown-times[k]) < 1e-6 && std::abs(initTime-risk.time) <= .05 &&
+            times[k+1]-std::max(initTime,risk.time) > risk.age+.03;
+        if (uphill && (!balance || actionable) && step.lift < 0. && k+3 < times.size() &&
             (modes[k] == LF_RH || modes[k] == RF_LH) && modes[k+1] == STANCE &&
             modes[k]+modes[k+2] == STANCE && modes[k+3] == STANCE && modes[k+4] == modes[k] &&
             std::abs(times[k+3]-times[k+2]-.12) < 1e-6 &&
@@ -220,13 +230,15 @@ namespace ocs2::legged_robot
             const Eigen::Vector2d forward(std::cos(yaw),std::sin(yaw));
             const Eigen::Vector2d lateral(-forward.y(),forward.x());
             if (forward.dot(line) > .1) {
-                const double tau = std::sqrt(comHeight_/9.81);
-                const auto target = targetTrajectories.getDesiredState(times[k+3]);
+                const double tau = std::sqrt((actionable ? risk.height : comHeight_)/9.81);
+                const bool extend = actionable && captureTiming && std::abs(times[k+1]-times[k]-.12)<1e-6;
+                const double transferTime = times[k+3] + (extend ? .04 : 0.);
+                const auto target = targetTrajectories.getDesiredState(transferTime);
                 const Eigen::Vector2d vRef = centroidal_model::getNormalizedMomentum(target,info_).head<2>();
                 const Eigen::Vector2d v = centroidal_model::getNormalizedMomentum(initState,info_).head<2>();
                 // Predict commanded travel plus the measured divergent component.
                 const Eigen::Vector2d cp = captureCom(initState).head<2>() +
-                    (times[k+3]-initTime)*vRef + tau*v;
+                    (transferTime-initTime)*vRef + tau*v;
                 const Eigen::Vector2d delta = cp-b.positionInWorld.head<2>();
                 const double u = std::clamp(forward.dot(delta)/forward.dot(line),0.,1.);
                 const double error = lateral.dot(delta-u*line);
@@ -235,11 +247,36 @@ namespace ocs2::legged_robot
                 const double speed = forward.dot(vRef);
                 const double gain = std::clamp((speed-.105)/.030,0.,1.);
                 const double threshold = .045 + .035*(1.-gain);
-                if (speed > .02 && std::abs(error) > threshold) {
+                if (speed > .02 && (actionable || std::abs(error) > threshold)) {
                     step.lift = times[k+1];
                     step.touchdown = touchdown;
                     const double limit = .012*(1.+gain);
                     step.shift = lateral*std::clamp(.5*error,-limit,limit);
+                    step.adjustmentBudget = 0.;
+                    if (actionable) {
+                        // Preserve a rear margin on the next diagonal. Use the
+                        // new pair's line for lateral error (its slope changes sign).
+                        const double available = times[k+1]-std::max(initTime,risk.time)-risk.age-.03;
+                        const double budget = std::min(limit,.15*available);
+                        step.predictedCapture = cp;
+                        step.adjustmentBudget = budget;
+                        const double retreat = std::clamp(.09-std::min(risk.rear,forward.dot(delta)),0.,budget);
+                        step.shift = lateral*std::clamp(.5*error,-budget,budget) - forward*retreat;
+                        if (step.shift.norm() > budget) step.shift *= budget/step.shift.norm();
+                        // Extend the upcoming overlap once. The current touchdown
+                        // stays fixed and all later phases move together.
+                        if (extend) {
+                            for (size_t j=k+1; j<times.size(); ++j) times[j]+=.04;
+                            getGaitSchedule()->setModeSchedule(modeSchedule);
+                            step.lift = times[k+1];
+                            step.touchdown = times[k+2];
+                        }
+                        std::clog << "Dynamic support now=" << initTime << " rear=" << risk.rear
+                                  << " lateral=" << risk.lateral << " pitch=" << risk.pitch
+                                  << " roll=" << risk.roll << " share=" << risk.frontShare
+                                  << " age=" << risk.age << " budget=" << budget
+                                  << " shift=" << step.shift.transpose() << " lift=" << step.lift << '\n';
+                    }
                     step.anchored.fill(false);
                     for (const size_t leg : {front,hind}) {
                         step.targets[leg] = leg==front ? a.positionInWorld : b.positionInWorld;
@@ -248,14 +285,14 @@ namespace ocs2::legged_robot
                     }
                     // Give the incoming pair additional overlap only when the
                     // remaining error exceeds the speed-dependent margin.
-                    const double delay = captureTiming && std::abs(error)-step.shift.norm() > threshold-.010 ? .04 : 0.;
+                    const double delay = !actionable && captureTiming && std::abs(error)-step.shift.norm() > threshold-.010 ? .04 : 0.;
                     if (delay > 0.) {
                         for (size_t j=k+3; j<times.size(); ++j) times[j]+=delay;
                         getGaitSchedule()->setModeSchedule(modeSchedule);
                     }
                     std::ostringstream record;
                     record << "Capture plan now=" << initTime << " error=" << error
-                              << " delay=" << delay << " lift=" << step.lift
+                              << " delay=" << (extend ? .04 : delay) << " lift=" << step.lift
                               << " transfer=" << times[k+3] << " speed=" << speed << " limit=" << limit << '\n';
                     std::clog << record.str();
                 }
@@ -365,8 +402,6 @@ namespace ocs2::legged_robot
                         acceptedTouchdowns[leg] = swing.reference.getPosition(swing.end);
         }
         ConvexRegionSelector::FootholdFilter footholdFilter;
-        const auto snapshot=swingTrajectoryPtr_->certificationTerrain();
-        const auto collision=swingTrajectoryPtr_->getConfig().terrainQpConfig;
         if (collision.enableShinSweepConstraint && kneeKinematicsPtr_ && snapshot && snapshot->terrain) {
             footholdFilter=[this,initTime,initState,targetTrajectories,snapshot,collision,
                             captureTime=step.lift>initTime ? step.touchdown : -1.,
@@ -384,7 +419,10 @@ namespace ocs2::legged_robot
                     centers[leg]=position;
                     const Eigen::Vector2d reach=Eigen::Vector2d::Constant(.34);
                     try { cached[leg]=terrain.getCollisionPrisms(position.head<2>()-reach,position.head<2>()+reach); }
-                    catch (const TerrainUnavailable&) { return true; }
+                    catch (const TerrainUnavailable&) {
+                        cached[leg].clear();
+                        return !balance || std::abs(start-captureTime)>1e-6;
+                    }
                     // This is an observed-obstacle foothold screen. Unknown
                     // regions still fail the independent swing certificate.
                     auto& prisms=cached[leg];
@@ -417,6 +455,32 @@ namespace ocs2::legged_robot
 
         // Swing trajectory
         updateSwingTrajectoryPlanner(initTime, initState, modeSchedule, targetTrajectories);
+
+        // Bias the body reference only. Moving the projected footholds with
+        // the same offset would perpetuate the original phase error.
+        if (!followTerrainPitch || !terrainReceiver_ || !terrainReceiver_->uphillActive() ||
+            k >= modes.size()) return;
+        const size_t next = k + (modes[k] == STANCE ? 0 : 1);
+        if (next + 2 >= times.size() || next + 3 >= modes.size() || modes[next] != STANCE ||
+            (modes[next+1] != LF_RH && modes[next+1] != RF_LH) || modes[next+2] != STANCE ||
+            modes[next+1] + modes[next+3] != STANCE) return;
+
+        const auto& map = convexRegionSelectorPtr_->getPlanarTerrainPtr()->gridMap;
+        if (!map.exists("elevation")) return;
+        const auto& target = targetTrajectories.stateTrajectory.back();
+        const Eigen::Vector2d forward(std::cos(target(9)), std::sin(target(9)));
+        const Eigen::Vector2d left(-forward.y(), forward.x());
+        if (std::abs(left.dot(target.head<2>())) > .02 ||
+            std::abs(std::remainder(target(9)-initState(9), 2.*M_PI)) > .15) return;
+        const double speed = forward.dot(target.head<2>());
+        const double lead = stairPhaseLead(times[next]-initTime, times[next+2]-times[next],
+            speed, [&](double x, double y) -> double {
+                const grid_map::Position p = initState.segment<2>(6) + x*forward + y*left;
+                return map.isInside(p) ? map.atPosition("elevation", p) :
+                    std::numeric_limits<double>::quiet_NaN();
+            }, initialPitch);
+        for (auto& state : targetTrajectories.stateTrajectory)
+            state.segment<2>(6) += lead * forward;
     }
 
     void PerceptiveLeggedReferenceManager::updateSwingTrajectoryPlanner(scalar_t initTime, const vector_t& initState,

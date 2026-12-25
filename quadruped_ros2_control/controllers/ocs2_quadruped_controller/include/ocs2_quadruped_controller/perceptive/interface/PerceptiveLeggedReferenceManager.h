@@ -5,6 +5,7 @@
 #pragma once
 
 #include <memory>
+#include "ocs2_quadruped_controller/control/StairBalance.h"
 #include "ocs2_quadruped_controller/control/StairHandoff.h"
 #include <ocs2_oc/synchronized_module/SolverSynchronizedModule.h>
 
@@ -20,6 +21,7 @@ namespace ocs2::legged_robot
     {
     public:
         StairHandoff handoff;
+        std::unique_ptr<StairBalance> balance;
         std::function<vector3_t(const vector_t&)> captureCom;
         bool captureTiming = false;
         struct FootPlacementRelaxationConfig

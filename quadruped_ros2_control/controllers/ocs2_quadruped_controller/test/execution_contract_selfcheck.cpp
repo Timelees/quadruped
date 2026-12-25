@@ -2,6 +2,7 @@
 #include <cmath>
 #include "ocs2_quadruped_controller/wbc/ContactTransfer.h"
 #include "ocs2_quadruped_controller/control/StairHandoff.h"
+#include "ocs2_quadruped_controller/control/StairPhase.h"
 #include <iostream>
 #include <stdexcept>
 #include <ocs2_mpc/MRT_BASE.h>
@@ -903,6 +904,28 @@ int main() {
         require(loads.target(all,normal,xy)==normal,"no extra load on lone support");
         for (int i=0;i<8;++i) loads.update(all,{},.005);
         require(loads.target(all,normal,xy)==normal,"unobservable support fallback");
+        // Synthetic 10 cm steps. A corrupt lateral track must not change the phase.
+        auto steps = [](double x, double) { return .10*std::floor((x-.035)/.30); };
+        auto noisy = [&](double x, double y) { return y > .1 ? 42. : steps(x,y); };
+        auto missing = [&](double x, double y) { return x > .4 ? NAN : steps(x,y); };
+        const double behind = stairPhaseLead(0., .46, .14, steps);
+        require(behind > 0. && behind <= .021 && stairPhaseLead(.23,.46,.14,steps) < 0.,
+                "correct both signs of stair phase error");
+        require(std::abs(behind-stairPhaseLead(.46,.46,.14,noisy)) < 1e-10,
+                "continuous phase across diagonal changes");
+        require(std::abs(stairPhaseLead(0.,.46,.105,steps,0.) - behind - .012) < 1e-10 &&
+                std::abs(stairPhaseLead(0.,.46,.105,steps,-.2) - behind) < 1e-10 &&
+                stairPhaseLead(0.,.46,.105,steps,NAN) == 0.,
+                "fade low-speed approach preview as pitch builds");
+        require(stairPhaseLead(.2,.46,.14,[](double x, double){return -.1*std::floor(x/.30);}) == 0. &&
+                stairPhaseLead(.2,.46,.14,[](double x, double){return .1*std::floor(x/.40);}) == 0.,
+                "ignore descending or incompatible stairs");
+        require(stairPhaseLead(.2,.46,.14,missing) == 0. &&
+                stairPhaseLead(.2,.46,.14,[](double x, double){return .25*x;}) == 0. &&
+                stairPhaseLead(.2,.46,.14,[](double x, double){return x > .3 ? .1 : 0.;}) == 0.,
+                "no phase bias on unknown terrain, ramps or isolated edges");
+        require(stairPhaseLead(.2,.46,0.,steps) == 0. && stairPhaseLead(.2,.46,-.12,steps) == 0. &&
+                stairPhaseLead(.2,.2,.14,steps) == 0., "inactive when stopping, reversing or off cadence");
         StairSpeed speed;
         auto flat = [](double,double) { return 0.; };
         require(speed.forward(.3)==0., "uninitialized terrain");

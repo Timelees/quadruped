@@ -62,6 +62,7 @@ namespace ocs2::legged_robot
         size_t transferMode(ContactTransfer& state, const ModeSchedule& plan, size_t mode,
                             ContactTransfer::Adjustments& adjustment) const;
         double touchdown_force_ = 0.;
+        class StairBalance* balance_ = nullptr;
         class StairHandoff* handoff_ = nullptr;
         bool support_feedback_ = false;
         double default_kp_ = 0;

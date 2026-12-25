@@ -290,7 +290,13 @@ namespace ocs2::legged_robot
         const auto gait_manager_ptr = std::make_shared<GaitManager>(
             ctrl_interfaces_,
             legged_interface_->getSwitchedModelReferenceManagerPtr()->getGaitSchedule());
-        gait_manager_ptr->init(gait_file_, useStairTrot);
+        std::string trotName = "trot";
+        if (useStairTrot) {
+            if (!node_->has_parameter("stair_single_swing"))
+                node_->declare_parameter<bool>("stair_single_swing", false);
+            trotName = node_->get_parameter("stair_single_swing").as_bool() ? "stair_walk" : "stair_trot";
+        }
+        gait_manager_ptr->init(gait_file_, trotName);
         mpc_->getSolverPtr()->addSynchronizedModule(gait_manager_ptr);
         mpc_->getSolverPtr()->setReferenceManager(legged_interface_->getReferenceManagerPtr());
 
@@ -317,9 +323,14 @@ namespace ocs2::legged_robot
                 *legged_interface_->getReferenceManagerPtr());
             if (useStairTrot) {
                 stairTracking_ = true;
-                for (const auto key : {"stair_capture_step", "stair_capture_timing"})
+                for (const auto key : {"stair_capture_step", "stair_capture_timing", "stair_dynamic_support"})
                     if (!node_->has_parameter(key)) node_->declare_parameter<bool>(key, false);
-                if (node_->get_parameter("stair_capture_step").as_bool()) {
+                if (trotName == "stair_trot" && !synchronous_simulation_mpc_ &&
+                    node_->get_parameter("stair_dynamic_support").as_bool()) {
+                    referenceManager.balance = std::make_unique<StairBalance>();
+                    RCLCPP_INFO(node_->get_logger(), "Dynamic stair support enabled");
+                }
+                if (referenceManager.balance || node_->get_parameter("stair_capture_step").as_bool()) {
                     referenceManager.captureTiming = node_->get_parameter("stair_capture_timing").as_bool();
                     // Dedicated Pinocchio data on the solver thread. State = [momentum/mass, q].
                     referenceManager.captureCom = [model = legged_interface_->getPinocchioInterface()]

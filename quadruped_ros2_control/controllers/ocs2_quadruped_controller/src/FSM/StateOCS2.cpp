@@ -268,6 +268,7 @@ namespace ocs2::legged_robot
             ctrl_component_->legged_interface_->getReferenceManagerPtr());
         if (manager) {
             if (ctrl_component_->stairTrackingEnabled()) {
+                balance_ = manager->balance.get();
                 if (!node_->has_parameter("stair_adaptive_handoff"))
                     node_->declare_parameter<bool>("stair_adaptive_handoff", false);
                 if (node_->get_parameter("stair_adaptive_handoff").as_bool())
@@ -393,6 +394,7 @@ namespace ocs2::legged_robot
         touchdown_ = {};
         transfer_ = {};
         if (handoff_) handoff_->reset();
+        if (balance_) balance_->reset();
         wbc_->resetControlHistory();
         last_diagnostics_time_ = 0.0;
         ctrl_component_->init();
@@ -498,14 +500,18 @@ namespace ocs2::legged_robot
         planningSlack.fill(std::numeric_limits<double>::quiet_NaN());
         Eigen::Matrix<scalar_t,6,4> plannedFoot;
         plannedFoot.setConstant(std::numeric_limits<double>::quiet_NaN());
-        if (handoff_ && ctrl_interfaces_.foot_force_state_interface_.size() == 4 && wbc_->solutionValid()) {
+        if ((handoff_ || balance_) && ctrl_interfaces_.foot_force_state_interface_.size() == 4 && wbc_->solutionValid()) {
             StairHandoff::Sample force{}, gap{};
             for (size_t leg=0; leg<4; ++leg) {
                 force[leg] = ctrl_interfaces_.foot_force_state_interface_[leg].get().get_value();
                 gap[leg] = wbc_->footTracking()(2,leg) - wbc_->footTracking()(8,leg);
             }
-            handoff_->observe(ctrl_component_->observation_.time,
-                              ctrl_component_->mpc_mrt_interface_->getPolicy().modeSchedule_, force, gap);
+            const auto& mrt = *ctrl_component_->mpc_mrt_interface_;
+            const auto& obs = ctrl_component_->observation_;
+            if (handoff_) handoff_->observe(obs.time,mrt.getPolicy().modeSchedule_,force,gap);
+            if (balance_) balance_->observe(obs.time,mrt.getCommand().mpcInitObservation_.time,
+                mrt.getPolicy().modeSchedule_,wbc_->comTracking().head<3>(),obs.state.segment<3>(9),
+                wbc_->footTracking(),force);
         }
         const bool publishDiagnostics = diagnostics_pub_->get_subscription_count() > 0 &&
             ctrl_component_->observation_.time - last_diagnostics_time_ >= 0.004;
@@ -708,6 +714,10 @@ namespace ocs2::legged_robot
                 msg.data.insert(msg.data.end(), confidence.begin(), confidence.end());
                 msg.data.insert(msg.data.end(), target.begin(), target.end());
                 for (size_t leg = 0; leg < 4; ++leg) msg.data.push_back(optimized_input_[3*leg+2]);
+            }
+            if (balance_) {
+                // Unlike transport attempts, this source belongs to the admitted policy.
+                msg.data.push_back(ctrl_component_->mpc_mrt_interface_->getCommand().mpcInitObservation_.time);
             }
             diagnostics_pub_->publish(msg);
         }

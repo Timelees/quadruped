@@ -74,6 +74,7 @@ namespace ocs2::legged_robot
             scalar_t standStartTime = 0.0;
             scalar_t standFinalTime = 0.0;
             bool hasValidRegion = false;
+            const ConvexRegionSelector::CaptureStep* balance = nullptr;
             int supportGroup = -1;
             convex_plane_decomposition::PlanarTerrainProjection projection;
             convex_plane_decomposition::CgalPolygon2d safetyPolygon;
@@ -356,6 +357,18 @@ namespace ocs2::legged_robot
                                     (longitudinalShortfall * longitudinalShortfall +
                                      lateralShortfall * lateralShortfall);
 
+            // The polygon margin is undefined for a diagonal. Penalize distance
+            // to the inner segment, reserving 15% of the load for each endpoint.
+            // Limit the gradient for large errors by the time-limited step budget.
+            const auto* balance = events[group.front()].balance;
+            if (balance && group.size()==2 && events[group.back()].balance==balance) {
+                const Eigen::Vector2d span = selectedPoints[1]-selectedPoints[0];
+                const Eigen::Vector2d delta = balance->predictedCapture-selectedPoints[0];
+                const double u = std::clamp(delta.dot(span)/std::max(1e-9,span.squaredNorm()),.15,.85);
+                const double distance = (delta-u*span).norm();
+                const double linear = std::max(0.,distance-balance->adjustmentBudget);
+                costs.supportMarginCost = kJointSupportMarginWeight*(distance*distance-linear*linear);
+            }
             if (selectedPoints.size() >= 3)
             {
                 const auto predictedBase = computeCentroid2d(predictedBasePoints);
@@ -925,6 +938,7 @@ namespace ocs2::legged_robot
                             const bool biased = capture.lift > initTime && capture.anchored[leg] &&
                                 std::abs(standStartTime-capture.touchdown)<1e-6 && footholdFilter;
                             if (biased) {
+                                if (capture.adjustmentBudget > 0.) jointEvent.balance = &capture;
                                 const auto point = positionInPlaneFrameFromPositionInWorld(
                                     capture.targets[leg],safeProjection.regionPtr->transformPlaneToWorld);
                                 if (convex_plane_decomposition::isInside(point,safetyPolygon))

@@ -119,10 +119,12 @@ ocs2_quadruped_controller:
     # 是否启动感知 true: 感知运动  false: 盲走
     enable_perceptive: true
     use_stair_trot: true  # Only replace trot in perceptive simulation.
+    stair_single_swing: false  # Use stair_walk instead of stair_trot for the whole run
     stair_simulation_mpc_hz: 0.0  # Simulation time. Set 0.0 for asynchronous MPC.
     stair_async_horizon: 0.70  # seconds, shared by SQP and the command preview
+    stair_dynamic_support: false  # Experimental asynchronous diagonal gait only
     stair_capture_step: false    # Experimental uphill lateral capture correction
-    stair_capture_timing: false  # Extend transfer only with capture step enabled
+    stair_capture_timing: false  # Extend transfer with capture step or dynamic support
     stair_up_speed: 0.14    # m/s, forward ceiling only near steps
     stair_down_speed: 0.14
     stair_touchdown_force: 0.0  # Experimental, set 15.0 N to enable in simulation

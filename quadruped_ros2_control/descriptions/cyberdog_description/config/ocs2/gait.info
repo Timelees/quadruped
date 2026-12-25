@@ -42,6 +42,34 @@ trot
    }
 }
 
+; Single swing LH, LF, RH, RF. Keep all four feet down for 45 ms between swings.
+stair_walk
+{
+  modeSequence
+  {
+    [0]     LF_RF_RH
+    [1]     STANCE
+    [2]     RF_LH_RH
+    [3]     STANCE
+    [4]     LF_RF_LH
+    [5]     STANCE
+    [6]     LF_LH_RH
+    [7]     STANCE
+  }
+  switchingTimes
+  {
+    [0]     0.000
+    [1]     0.300
+    [2]     0.345
+    [3]     0.645
+    [4]     0.690
+    [5]     0.990
+    [6]     1.035
+    [7]     1.335
+    [8]     1.380
+  }
+}
+
 stair_trot
 {
   ; Transfer support through a 120 ms four-foot phase on each diagonal change.
